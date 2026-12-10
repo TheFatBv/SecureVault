@@ -4,7 +4,6 @@ import java.io.FileInputStream;
 import java.io.IOException;
 import java.net.ServerSocket;
 import java.net.Socket;
-import java.nio.charset.StandardCharsets;
 import java.security.GeneralSecurityException;
 import java.security.KeyStore;
 import java.util.Arrays;
@@ -17,9 +16,11 @@ import javax.net.ssl.KeyManagerFactory;
 import javax.net.ssl.SSLContext;
 import javax.net.ssl.SSLServerSocket;
 import javax.net.ssl.SSLServerSocketFactory;
-import securevault.common.net.FrameCodec;
+import securevault.proxy.config.ProxyConfig;
 import securevault.proxy.net.ClientConnectionHandler;
 import securevault.proxy.net.FrameHandler;
+import securevault.proxy.net.M2mForwarderHandler;
+import securevault.proxy.security.IpRateLimiter;
 
 /**
  * Punto de entrada del Proxy / WAF perimetral SecureVault.
@@ -27,14 +28,9 @@ import securevault.proxy.net.FrameHandler;
  */
 public class SecureVaultProxy {
 
-    private static final String ENV_PROXY_PORT = "SECUREVAULT_PROXY_PORT";
-    private static final String ENV_TLS_ENABLED = "SECUREVAULT_TLS_ENABLED";
     private static final String ENV_TLS_KEYSTORE_PATH = "SECUREVAULT_TLS_KEYSTORE_PATH";
     private static final String ENV_TLS_KEYSTORE_PASS = "SECUREVAULT_TLS_KEYSTORE_PASS";
 
-    private static final int DEFAULT_PORT = 8443;
-    private static final int MIN_PORT = 1;
-    private static final int MAX_PORT = 65535;
     private static final int CORE_THREADS = 8;
     private static final int MAX_THREADS = 32;
     private static final long KEEP_ALIVE_SECONDS = 60L;
@@ -46,28 +42,35 @@ public class SecureVaultProxy {
     private static final String SHUTDOWN_THREAD_NAME = "proxy-shutdown";
 
     private static final String LOG_LISTENING = "[Proxy] Escuchando en puerto %d (TLS=%s)%n";
-    private static final String LOG_TLS_DISABLED_WARN = "[Proxy] ADVERTENCIA: TLS deshabilitado (modo prueba Día 2).";
+    private static final String LOG_TLS_DISABLED_WARN = "[Proxy] ADVERTENCIA: TLS deshabilitado (modo prueba local).";
     private static final String LOG_POOL_SATURATED = "[Proxy] Pool saturado, rechazando conexión.";
     private static final String LOG_ACCEPT_ERROR = "[Proxy] Error en accept(): ";
-    private static final String LOG_FRAME_RECEIVED = "[Proxy] Trama recibida de %s (%d bytes).%n";
     private static final String ERR_MISSING_TLS_ENV = "Faltan SECUREVAULT_TLS_KEYSTORE_PATH o SECUREVAULT_TLS_KEYSTORE_PASS.";
-    private static final String ERR_INVALID_PORT = "Puerto fuera de rango válido: ";
-    private static final String DAY2_ACK_JSON = "{\"status\":\"OK\",\"code\":\"200_OK\",\"message\":\"Proxy activo (pendiente M2M Día 3)\"}";
 
     private final int port;
     private final boolean tlsEnabled;
     private final FrameHandler frameHandler;
+    private final IpRateLimiter rateLimiter;
+    private final int maxClientFrameBytes;
     private volatile boolean running;
     private ServerSocket serverSocket;
+    private ExecutorService workerPool;
 
-    public SecureVaultProxy(int port, boolean tlsEnabled, FrameHandler frameHandler) {
+    public SecureVaultProxy(
+            int port,
+            boolean tlsEnabled,
+            FrameHandler frameHandler,
+            IpRateLimiter rateLimiter,
+            int maxClientFrameBytes) {
         this.port = port;
         this.tlsEnabled = tlsEnabled;
         this.frameHandler = frameHandler;
+        this.rateLimiter = rateLimiter;
+        this.maxClientFrameBytes = maxClientFrameBytes;
     }
 
     public void start() throws IOException, GeneralSecurityException {
-        final ExecutorService pool = new ThreadPoolExecutor(
+        this.workerPool = new ThreadPoolExecutor(
                 CORE_THREADS,
                 MAX_THREADS,
                 KEEP_ALIVE_SECONDS,
@@ -82,7 +85,7 @@ public class SecureVaultProxy {
         Runtime.getRuntime().addShutdownHook(new Thread(new Runnable() {
             @Override
             public void run() {
-                stop(pool);
+                stop();
             }
         }, SHUTDOWN_THREAD_NAME));
 
@@ -92,10 +95,11 @@ public class SecureVaultProxy {
             try {
                 Socket clientSocket = serverSocket.accept();
                 try {
-                    pool.execute(new ClientConnectionHandler(
+                    workerPool.execute(new ClientConnectionHandler(
                             clientSocket,
-                            FrameCodec.DEFAULT_MAX_CLIENT_FRAME_BYTES,
-                            frameHandler
+                            maxClientFrameBytes,
+                            frameHandler,
+                            rateLimiter
                     ));
                 } catch (RejectedExecutionException rex) {
                     System.err.println(LOG_POOL_SATURATED);
@@ -139,7 +143,7 @@ public class SecureVaultProxy {
         }
     }
 
-    public void stop(ExecutorService pool) {
+    public void stop() {
         running = false;
         try {
             if (serverSocket != null && !serverSocket.isClosed()) {
@@ -148,32 +152,37 @@ public class SecureVaultProxy {
         } catch (IOException ignored) {
             // Ignorar al apagar.
         }
-        pool.shutdownNow();
+        if (workerPool != null) {
+            workerPool.shutdownNow();
+        }
+        if (frameHandler instanceof AutoCloseable) {
+            try {
+                ((AutoCloseable) frameHandler).close();
+            } catch (Exception ignored) {
+                // Ignorar al apagar.
+            }
+        }
     }
 
     public static void main(String[] args) throws Exception {
-        int port = parsePort(System.getenv(ENV_PROXY_PORT), DEFAULT_PORT);
-        boolean tls = Boolean.parseBoolean(System.getenv(ENV_TLS_ENABLED));
-
-        FrameHandler day2PlaceholderHandler = new FrameHandler() {
-            @Override
-            public byte[] handle(String clientIp, byte[] requestFrame) {
-                System.out.printf(LOG_FRAME_RECEIVED, clientIp, requestFrame.length);
-                return DAY2_ACK_JSON.getBytes(StandardCharsets.UTF_8);
-            }
-        };
-
-        new SecureVaultProxy(port, tls, day2PlaceholderHandler).start();
-    }
-
-    private static int parsePort(String raw, int fallback) {
-        if (raw == null || raw.trim().isEmpty()) {
-            return fallback;
-        }
-        int parsed = Integer.parseInt(raw.trim());
-        if (parsed < MIN_PORT || parsed > MAX_PORT) {
-            throw new IllegalArgumentException(ERR_INVALID_PORT + parsed);
-        }
-        return parsed;
+        ProxyConfig config = ProxyConfig.fromEnv();
+        IpRateLimiter limiter = new IpRateLimiter(
+                config.getRateLimitMaxRequests(),
+                config.getRateLimitWindowMs()
+        );
+        M2mForwarderHandler forwarder = new M2mForwarderHandler(
+                config.getCoreHost(),
+                config.getCorePort(),
+                config.getAccessKeyId(),
+                config.getPsk(),
+                config.getMaxM2mFrameBytes()
+        );
+        new SecureVaultProxy(
+                config.getProxyPort(),
+                config.isTlsEnabled(),
+                forwarder,
+                limiter,
+                config.getMaxClientFrameBytes()
+        ).start();
     }
 }
