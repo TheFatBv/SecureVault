@@ -16,6 +16,7 @@ public final class RbacPolicy {
     public static final String ACTION_AUTH_LOGIN = "AUTH_LOGIN";
     public static final String ACTION_AUTH_VERIFY_MFA = "AUTH_VERIFY_MFA";
     public static final String ACTION_AUTH_LOGOUT = "AUTH_LOGOUT";
+    public static final String ACTION_AUTH_REQUEST_STEP_UP_MFA = "AUTH_REQUEST_STEP_UP_MFA";
     public static final String ACTION_ORDER_CREATE = "ORDER_CREATE";
     public static final String ACTION_ORDER_LIST_PENDING = "ORDER_LIST_PENDING";
     public static final String ACTION_ORDER_GET_DETAIL = "ORDER_GET_DETAIL";
@@ -36,6 +37,7 @@ public final class RbacPolicy {
         Map<String, Set<String>> map = new HashMap<>();
         Set<String> allRoles = unmodifiableSet(RoleName.OPERATOR, RoleName.AUTHORIZER, RoleName.AUDITOR);
         map.put(ACTION_AUTH_LOGOUT, allRoles);
+        map.put(ACTION_AUTH_REQUEST_STEP_UP_MFA, unmodifiableSet(RoleName.AUTHORIZER));
         map.put(ACTION_ORDER_CREATE, unmodifiableSet(RoleName.OPERATOR));
         map.put(ACTION_ORDER_LIST_PENDING, unmodifiableSet(RoleName.AUTHORIZER));
         map.put(ACTION_ORDER_GET_DETAIL, unmodifiableSet(RoleName.OPERATOR, RoleName.AUTHORIZER));

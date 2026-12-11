@@ -7,6 +7,7 @@ import java.nio.file.Paths;
 import java.security.PrivateKey;
 import java.util.Arrays;
 import java.util.Base64;
+import securevault.common.crypto.AesGcmUtil;
 import securevault.common.crypto.CryptoException;
 import securevault.common.crypto.RsaCryptoUtil;
 import securevault.common.security.ReadOnceBytes;
@@ -28,6 +29,7 @@ public final class ServerConfig {
     public static final String ENV_DB_URL = "SV_DB_URL";
     public static final String ENV_DB_USER = "SV_DB_USER";
     public static final String ENV_DB_PASS = "SV_DB_PASS";
+    public static final String ENV_DATA_KEY_B64 = "SECUREVAULT_DATA_KEY_B64";
 
     private static final String DEFAULT_BIND_HOST = "127.0.0.1";
     private static final int DEFAULT_CORE_PORT = 9090;
@@ -49,6 +51,8 @@ public final class ServerConfig {
     private static final String ERR_PORT_OUT_OF_RANGE = "Core port out of range: ";
     private static final String ERR_MISSING_PRIVATE_KEY =
             "Missing SECUREVAULT_CORE_PRIVATE_KEY_PATH or SECUREVAULT_CORE_PRIVATE_KEY_B64.";
+    private static final String ERR_DATA_KEY_INVALID =
+            "SECUREVAULT_DATA_KEY_B64 must decode to exactly 32 bytes (AES-256).";
 
     private final String bindHost;
     private final int port;
@@ -199,6 +203,42 @@ public final class ServerConfig {
     public String getDbUrl() { return dbUrl; }
     public String getDbUser() { return dbUser; }
     public ReadOnceChars getDbPassword() { return dbPassword; }
+
+    /**
+     * Loads the 256-bit at-rest AES master key from {@link #ENV_DATA_KEY_B64}
+     * wrapped in a {@link ReadOnceBytes} container, or returns {@code null} if not set.
+     */
+    public static ReadOnceBytes loadOptionalDataMasterKeyFromEnv() {
+        String rawB64 = System.getenv(ENV_DATA_KEY_B64);
+        if (rawB64 == null || rawB64.trim().isEmpty()) {
+            return null;
+        }
+        return decodeDataMasterKey(rawB64.trim());
+    }
+
+    /**
+     * Strictly loads the 256-bit at-rest AES master key from {@link #ENV_DATA_KEY_B64}.
+     */
+    public static ReadOnceBytes loadDataMasterKeyFromEnv() {
+        return decodeDataMasterKey(requireEnv(ENV_DATA_KEY_B64));
+    }
+
+    private static ReadOnceBytes decodeDataMasterKey(String rawB64) {
+        byte[] decoded;
+        try {
+            decoded = Base64.getDecoder().decode(rawB64);
+        } catch (IllegalArgumentException ex) {
+            throw new IllegalStateException(ERR_DATA_KEY_INVALID, ex);
+        }
+        try {
+            if (decoded.length != AesGcmUtil.AES_KEY_BYTES) {
+                throw new IllegalStateException(ERR_DATA_KEY_INVALID);
+            }
+            return new ReadOnceBytes(decoded);
+        } finally {
+            Arrays.fill(decoded, WIPE_BYTE);
+        }
+    }
 
     private static final class Builder {
         private String bindHost;

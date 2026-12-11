@@ -113,6 +113,53 @@ public final class MfaChallengeStore {
         return ttlMs / 1000L;
     }
 
+    /**
+     * Verifies and consumes an active one-time Step-Up MFA OTP issued for {@code userId}.
+     * Used during critical {@code ORDER_DECIDE} operations by an Authorizer.
+     */
+    public boolean verifyAndConsumeForUser(int userId, ReadOnceChars otpContainer) {
+        if (userId < 1 || otpContainer == null) {
+            if (otpContainer != null) {
+                otpContainer.close();
+            }
+            return false;
+        }
+        char[] candidate = otpContainer.consume();
+        try {
+            long now = System.currentTimeMillis();
+            for (Map.Entry<String, ChallengeEntry> mapEntry : challenges.entrySet()) {
+                ChallengeEntry entry = mapEntry.getValue();
+                if (entry.userId != userId) {
+                    continue;
+                }
+                synchronized (entry) {
+                    if (entry.consumed || now > entry.expiresAtMs) {
+                        challenges.remove(mapEntry.getKey(), entry);
+                        continue;
+                    }
+                    byte[] candidateHash = hashOtp(entry.salt, candidate);
+                    boolean matches = MessageDigest.isEqual(entry.otpHash, candidateHash);
+                    Arrays.fill(candidateHash, WIPE_BYTE);
+
+                    if (matches) {
+                        entry.consumed = true;
+                        challenges.remove(mapEntry.getKey(), entry);
+                        return true;
+                    }
+                    entry.remainingAttempts--;
+                    if (entry.remainingAttempts <= 0) {
+                        entry.consumed = true;
+                        challenges.remove(mapEntry.getKey(), entry);
+                    }
+                    return false;
+                }
+            }
+            return false;
+        } finally {
+            Arrays.fill(candidate, WIPE_CHAR);
+        }
+    }
+
     private static char[] generateNumericOtp(int digits) {
         char[] otp = new char[digits];
         for (int i = 0; i < digits; i++) {

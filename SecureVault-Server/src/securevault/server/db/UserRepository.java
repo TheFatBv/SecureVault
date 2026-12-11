@@ -40,6 +40,14 @@ public final class UserRepository implements UserAuthStore {
             + "  INNER JOIN user_credentials uc ON u.user_id = uc.user_id "
             + " WHERE u.username = ?";
 
+    private static final String SQL_FIND_BY_ID =
+            "SELECT u.user_id, u.username, u.first_name, u.last_name, u.email, u.is_active, "
+            + "       r.name AS role_name, uc.password_hash, uc.password_salt, uc.rsa_public_key, uc.locked_until "
+            + "  FROM users u "
+            + "  INNER JOIN roles r ON u.role_id = r.role_id "
+            + "  INNER JOIN user_credentials uc ON u.user_id = uc.user_id "
+            + " WHERE u.user_id = ?";
+
     private static final String SQL_EXISTS_ACTIVE =
             "SELECT 1 FROM users WHERE username = ? AND is_active = TRUE LIMIT 1";
 
@@ -63,21 +71,38 @@ public final class UserRepository implements UserAuthStore {
                 if (!rs.next()) {
                     return Optional.empty();
                 }
-                return Optional.of(new UserAuthRecord(
-                        rs.getInt(COL_USER_ID),
-                        Username.of(rs.getString(COL_USERNAME)),
-                        rs.getString(COL_FIRST_NAME),
-                        rs.getString(COL_LAST_NAME),
-                        rs.getString(COL_EMAIL),
-                        rs.getBoolean(COL_IS_ACTIVE),
-                        RoleName.of(rs.getString(COL_ROLE_NAME)),
-                        rs.getString(COL_PASSWORD_HASH),
-                        rs.getString(COL_PASSWORD_SALT),
-                        rs.getString(COL_RSA_PUBLIC_KEY),
-                        rs.getTimestamp(COL_LOCKED_UNTIL)
-                ));
+                return Optional.of(mapRecord(rs));
             }
         }
+    }
+
+    public Optional<UserAuthRecord> findById(int userId) throws SQLException {
+        try (Connection conn = dbFactory.getConnection();
+             PreparedStatement ps = conn.prepareStatement(SQL_FIND_BY_ID)) {
+            ps.setInt(PARAM_SUCCESS_USER_ID, userId);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (!rs.next()) {
+                    return Optional.empty();
+                }
+                return Optional.of(mapRecord(rs));
+            }
+        }
+    }
+
+    private static UserAuthRecord mapRecord(ResultSet rs) throws SQLException {
+        return new UserAuthRecord(
+                rs.getInt(COL_USER_ID),
+                Username.of(rs.getString(COL_USERNAME)),
+                rs.getString(COL_FIRST_NAME),
+                rs.getString(COL_LAST_NAME),
+                rs.getString(COL_EMAIL),
+                rs.getBoolean(COL_IS_ACTIVE),
+                RoleName.of(rs.getString(COL_ROLE_NAME)),
+                rs.getString(COL_PASSWORD_HASH),
+                rs.getString(COL_PASSWORD_SALT),
+                rs.getString(COL_RSA_PUBLIC_KEY),
+                rs.getTimestamp(COL_LOCKED_UNTIL)
+        );
     }
 
     public boolean existsActiveUser(String rawUsername) throws SQLException {

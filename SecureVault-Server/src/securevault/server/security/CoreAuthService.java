@@ -2,6 +2,7 @@ package securevault.server.security;
 
 import java.sql.SQLException;
 import java.sql.Timestamp;
+import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Optional;
@@ -145,6 +146,40 @@ public final class CoreAuthService {
                 LOGOUT_REASON,
                 claims.getExpiresAtEpochSec()
         );
+    }
+
+    /**
+     * Verifies a one-time Step-Up MFA code issued for {@code userId} (used by {@code ORDER_DECIDE}).
+     */
+    public boolean verifyStepUpOtp(int userId, String otpCode) {
+        if (otpCode == null || otpCode.trim().isEmpty()) {
+            return false;
+        }
+        char[] otpChars = otpCode.trim().toCharArray();
+        ReadOnceChars otpContainer;
+        try {
+            otpContainer = new ReadOnceChars(otpChars);
+        } finally {
+            Arrays.fill(otpChars, '\0');
+        }
+        return mfaStore.verifyAndConsumeForUser(userId, otpContainer);
+    }
+
+    /**
+     * Issues and delivers a fresh Step-Up MFA challenge for an already-authenticated user.
+     */
+    public MfaChallengeStore.IssuedChallenge issueStepUpChallenge(
+            int userId, String username, String role, String email) {
+        MfaChallengeStore.IssuedChallenge challenge = mfaStore.issueChallenge(
+                userId, username, role, email
+        );
+        mfaDelivery.deliverOtp(
+                username,
+                challenge.getDestinationEmail(),
+                challenge.getOtpChars(),
+                challenge.getExpiresInSec()
+        );
+        return challenge;
     }
 
     private static boolean isCurrentlyLocked(Timestamp lockedUntil) {

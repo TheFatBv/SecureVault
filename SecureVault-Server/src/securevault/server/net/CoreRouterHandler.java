@@ -15,9 +15,14 @@ import securevault.common.security.ReadOnceChars;
 import securevault.common.util.MiniJson;
 import securevault.server.domain.Username;
 import securevault.server.security.CoreAuthService;
+import securevault.server.security.MfaChallengeStore;
 import securevault.server.security.NonceReplayCache;
 import securevault.server.security.RbacPolicy;
 import securevault.server.security.TokenClaims;
+import securevault.server.service.AuditActionDispatcher;
+import securevault.server.service.AuditEventHook;
+import securevault.server.service.AuditService;
+import securevault.server.service.OrderActionDispatcher;
 
 /**
  * Core hybrid-envelope router implementing {@link CoreRequestHandler}.
@@ -53,14 +58,38 @@ public final class CoreRouterHandler implements CoreRequestHandler {
     private final PrivateKey corePrivateKey;
     private final NonceReplayCache clientNonceCache;
     private final CoreAuthService authService;
+    private final OrderActionDispatcher orderDispatcher;
+    private final AuditActionDispatcher auditDispatcher;
+    private final AuditEventHook auditHook;
 
     public CoreRouterHandler(
             PrivateKey corePrivateKey,
             NonceReplayCache clientNonceCache,
             CoreAuthService authService) {
+        this(corePrivateKey, clientNonceCache, authService, null, null, AuditEventHook.NO_OP);
+    }
+
+    public CoreRouterHandler(
+            PrivateKey corePrivateKey,
+            NonceReplayCache clientNonceCache,
+            CoreAuthService authService,
+            OrderActionDispatcher orderDispatcher) {
+        this(corePrivateKey, clientNonceCache, authService, orderDispatcher, null, AuditEventHook.NO_OP);
+    }
+
+    public CoreRouterHandler(
+            PrivateKey corePrivateKey,
+            NonceReplayCache clientNonceCache,
+            CoreAuthService authService,
+            OrderActionDispatcher orderDispatcher,
+            AuditActionDispatcher auditDispatcher,
+            AuditEventHook auditHook) {
         this.corePrivateKey = corePrivateKey;
         this.clientNonceCache = clientNonceCache;
         this.authService = authService;
+        this.orderDispatcher = orderDispatcher;
+        this.auditDispatcher = auditDispatcher;
+        this.auditHook = auditHook == null ? AuditEventHook.NO_OP : auditHook;
     }
 
     @Override
@@ -88,7 +117,7 @@ public final class CoreRouterHandler implements CoreRequestHandler {
             AesGcmUtil.wipe(innerPlaintext);
             innerPlaintext = null;
 
-            return processInnerRequest(aesKey, inner);
+            return processInnerRequest(clientIp, aesKey, inner);
         } catch (IllegalArgumentException | CryptoException ex) {
             if (aesKey != null) {
                 return safeEncryptedError(aesKey, M2mProtocol.CODE_BAD_REQUEST, MSG_BAD_REQUEST);
@@ -105,7 +134,8 @@ public final class CoreRouterHandler implements CoreRequestHandler {
         }
     }
 
-    private byte[] processInnerRequest(byte[] aesKey, Map<String, Object> inner) throws Exception {
+    private byte[] processInnerRequest(String clientIp, byte[] aesKey, Map<String, Object> inner)
+            throws Exception {
         String action = MiniJson.requireString(inner, M2mProtocol.FIELD_ACTION);
         long timestampMs = MiniJson.requireLong(inner, M2mProtocol.FIELD_TIMESTAMP_MS);
         String nonce = MiniJson.requireString(inner, FIELD_NONCE);
@@ -128,6 +158,14 @@ public final class CoreRouterHandler implements CoreRequestHandler {
             try {
                 claims = authService.authenticateAndAuthorize(action, token);
             } catch (CoreAuthService.CoreAuthException authEx) {
+                auditHook.recordEvent(
+                        AuditService.EVENT_TOKEN_INVALID,
+                        null,
+                        AuditEventHook.RESULT_ALERT,
+                        clientIp,
+                        "Auth/RBAC rejected action=" + action + " code=" + authEx.getErrorCode(),
+                        null
+                );
                 return encryptResponse(aesKey, M2mProtocol.STATUS_ERROR, authEx.getErrorCode(),
                         authEx.getMessage(), Collections.<String, Object>emptyMap());
             }
@@ -138,11 +176,34 @@ public final class CoreRouterHandler implements CoreRequestHandler {
                 ? (Map<String, Object>) inner.get(M2mProtocol.FIELD_DATA)
                 : Collections.<String, Object>emptyMap();
 
+        if (orderDispatcher != null && orderDispatcher.supports(action)) {
+            Map<String, Object> orderResp = orderDispatcher.dispatch(
+                    action, claims, clientIp, nonce, timestampMs, data
+            );
+            return encryptDispatchedMap(aesKey, orderResp);
+        }
+
+        if (auditDispatcher != null && auditDispatcher.supports(action)) {
+            Map<String, Object> auditResp = auditDispatcher.dispatch(action, claims, clientIp, data);
+            return encryptDispatchedMap(aesKey, auditResp);
+        }
+
         try {
-            Map<String, Object> respData = dispatchAction(action, claims, data);
+            Map<String, Object> respData = dispatchAction(action, claims, clientIp, data);
             return encryptResponse(aesKey, M2mProtocol.STATUS_OK, M2mProtocol.CODE_OK,
                     "OK", respData);
         } catch (CoreAuthService.CoreAuthException authEx) {
+            String evtCode = RbacPolicy.ACTION_AUTH_VERIFY_MFA.equals(action)
+                    ? AuditEventHook.EVENT_MFA_FAILED
+                    : AuditService.EVENT_LOGIN_FAILED;
+            auditHook.recordEvent(
+                    evtCode,
+                    claims == null ? null : claims.getUserId(),
+                    AuditEventHook.RESULT_DENIED,
+                    clientIp,
+                    "Authentication failure on action=" + action,
+                    null
+            );
             return encryptResponse(aesKey, M2mProtocol.STATUS_ERROR, authEx.getErrorCode(),
                     authEx.getMessage(), Collections.<String, Object>emptyMap());
         } catch (IllegalArgumentException ex) {
@@ -151,23 +212,82 @@ public final class CoreRouterHandler implements CoreRequestHandler {
         }
     }
 
+    @SuppressWarnings("unchecked")
+    private static byte[] encryptDispatchedMap(byte[] aesKey, Map<String, Object> dispatched)
+            throws CryptoException {
+        String respStatus = String.valueOf(dispatched.get(M2mProtocol.FIELD_STATUS));
+        String respCode = String.valueOf(dispatched.get(M2mProtocol.FIELD_CODE));
+        String respMsg = String.valueOf(dispatched.get(M2mProtocol.FIELD_MESSAGE));
+        Map<String, Object> respData = dispatched.get(M2mProtocol.FIELD_DATA) instanceof Map
+                ? (Map<String, Object>) dispatched.get(M2mProtocol.FIELD_DATA)
+                : Collections.<String, Object>emptyMap();
+        return encryptResponse(aesKey, respStatus, respCode, respMsg, respData);
+    }
+
     private Map<String, Object> dispatchAction(
             String action,
             TokenClaims claims,
+            String clientIp,
             Map<String, Object> data) throws Exception {
         if (RbacPolicy.ACTION_AUTH_LOGIN.equals(action)) {
             Username username = Username.of(MiniJson.requireString(data, FIELD_USERNAME));
             ReadOnceChars password = extractSecretChars(data, FIELD_PASSWORD_CHARS);
-            return authService.login(username, password);
+            Map<String, Object> res = authService.login(username, password);
+            auditHook.recordEvent(
+                    AuditService.EVENT_MFA_SENT,
+                    null,
+                    AuditEventHook.RESULT_SUCCESS,
+                    clientIp,
+                    "MFA OTP issued for username=" + username.value(),
+                    null
+            );
+            return res;
         }
         if (RbacPolicy.ACTION_AUTH_VERIFY_MFA.equals(action)) {
             String challengeId = MiniJson.requireString(data, FIELD_MFA_CHALLENGE_ID);
             ReadOnceChars otpCode = extractSecretChars(data, FIELD_OTP_CODE);
-            return authService.verifyMfa(challengeId, otpCode);
+            Map<String, Object> res = authService.verifyMfa(challengeId, otpCode);
+            auditHook.recordEvent(
+                    AuditService.EVENT_LOGIN_SUCCESS,
+                    null,
+                    AuditEventHook.RESULT_SUCCESS,
+                    clientIp,
+                    "User authenticated via MFA: username=" + res.get("username"),
+                    null
+            );
+            return res;
         }
         if (RbacPolicy.ACTION_AUTH_LOGOUT.equals(action)) {
             authService.logout(claims);
+            auditHook.recordEvent(
+                    AuditService.EVENT_LOGOUT,
+                    claims.getUserId(),
+                    AuditEventHook.RESULT_SUCCESS,
+                    clientIp,
+                    "Session closed and token revoked for username=" + claims.getUsername(),
+                    null
+            );
             return Collections.<String, Object>emptyMap();
+        }
+        if (RbacPolicy.ACTION_AUTH_REQUEST_STEP_UP_MFA.equals(action)) {
+            MfaChallengeStore.IssuedChallenge ch = authService.issueStepUpChallenge(
+                    claims.getUserId(),
+                    claims.getUsername(),
+                    claims.getRole(),
+                    claims.getUsername() + "@securevault.local"
+            );
+            auditHook.recordEvent(
+                    AuditService.EVENT_MFA_SENT,
+                    claims.getUserId(),
+                    AuditEventHook.RESULT_SUCCESS,
+                    clientIp,
+                    "Step-Up MFA OTP issued for Authorizer " + claims.getUsername(),
+                    null
+            );
+            Map<String, Object> out = new LinkedHashMap<>();
+            out.put(FIELD_MFA_CHALLENGE_ID, ch.getChallengeId());
+            out.put("expiresInSec", ch.getExpiresInSec());
+            return out;
         }
         throw new IllegalArgumentException(MSG_ACTION_NOT_READY);
     }

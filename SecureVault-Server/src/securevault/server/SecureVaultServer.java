@@ -10,8 +10,11 @@ import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import securevault.common.net.FrameCodec;
+import securevault.common.security.ReadOnceBytes;
 import securevault.server.config.ServerConfig;
+import securevault.server.db.AuditRepository;
 import securevault.server.db.DatabaseConnectionFactory;
+import securevault.server.db.OrderRepository;
 import securevault.server.db.RevokedTokenRepository;
 import securevault.server.db.RoleRepository;
 import securevault.server.db.UserRepository;
@@ -22,6 +25,11 @@ import securevault.server.security.CoreAuthService;
 import securevault.server.security.M2mAuthenticator;
 import securevault.server.security.NonceReplayCache;
 import securevault.server.security.TokenManager;
+import securevault.server.service.AuditActionDispatcher;
+import securevault.server.service.AuditService;
+import securevault.server.service.OrderActionDispatcher;
+import securevault.server.service.OrderService;
+import securevault.server.service.UserPublicKeyLookup;
 
 /**
  * Entry point for SecureVault-Server (Core).
@@ -142,13 +150,45 @@ public class SecureVaultServer {
                     .tokenTtlSeconds(config.getTokenTtlSeconds())
                     .build();
 
-            CoreRequestHandler routerHandler = new CoreRouterHandler(
-                    config.getCorePrivateKey(),
-                    new NonceReplayCache(),
-                    authService
-            );
+            AuditRepository auditRepo = new AuditRepository(dbFactory);
+            AuditService auditService = new AuditService(auditRepo);
+            AuditActionDispatcher auditDispatcher = new AuditActionDispatcher(auditService);
 
-            new SecureVaultServer(config.getBindHost(), config.getPort(), m2mAuth, routerHandler).start();
+            OrderService orderService = null;
+            OrderActionDispatcher orderDispatcher = null;
+            ReadOnceBytes dataMasterKey = ServerConfig.loadOptionalDataMasterKeyFromEnv();
+            if (dataMasterKey != null) {
+                OrderRepository orderRepo = new OrderRepository(dbFactory);
+                orderService = new OrderService(
+                        orderRepo,
+                        UserPublicKeyLookup.fromUserRepository(userRepo),
+                        authService::verifyStepUpOtp,
+                        new NonceReplayCache(),
+                        dataMasterKey,
+                        auditService
+                );
+                orderDispatcher = new OrderActionDispatcher(orderService);
+                System.out.println("[Core] OrderService enabled (AES-256-GCM at-rest encryption + SHA256withRSA).");
+            } else {
+                System.err.println("[Core] SECUREVAULT_DATA_KEY_B64 not set; order endpoints disabled until configured.");
+            }
+
+            try {
+                CoreRequestHandler routerHandler = new CoreRouterHandler(
+                        config.getCorePrivateKey(),
+                        new NonceReplayCache(),
+                        authService,
+                        orderDispatcher,
+                        auditDispatcher,
+                        auditService
+                );
+
+                new SecureVaultServer(config.getBindHost(), config.getPort(), m2mAuth, routerHandler).start();
+            } finally {
+                if (orderService != null) {
+                    orderService.close();
+                }
+            }
         }
     }
 }
