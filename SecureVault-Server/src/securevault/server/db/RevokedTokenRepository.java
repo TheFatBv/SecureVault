@@ -10,7 +10,7 @@ import securevault.server.domain.TokenId;
 /**
  * Repository for the {@code revoked_tokens} blacklist using parameterized {@link PreparedStatement} queries.
  */
-public final class RevokedTokenRepository {
+public final class RevokedTokenRepository implements RevokedTokenStore {
 
     private static final int MIN_USER_ID = 1;
     private static final int MAX_REASON_LEN = 100;

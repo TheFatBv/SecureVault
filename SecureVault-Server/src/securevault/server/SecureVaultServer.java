@@ -4,26 +4,24 @@ import java.io.IOException;
 import java.net.InetAddress;
 import java.net.ServerSocket;
 import java.net.Socket;
-import java.nio.charset.StandardCharsets;
-import java.util.LinkedHashMap;
-import java.util.Map;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import securevault.common.net.FrameCodec;
-import securevault.common.net.M2mProtocol;
-import securevault.common.util.MiniJson;
 import securevault.server.config.ServerConfig;
 import securevault.server.db.DatabaseConnectionFactory;
 import securevault.server.db.RevokedTokenRepository;
 import securevault.server.db.RoleRepository;
 import securevault.server.db.UserRepository;
 import securevault.server.net.CoreRequestHandler;
+import securevault.server.net.CoreRouterHandler;
 import securevault.server.net.ProxyConnectionHandler;
+import securevault.server.security.CoreAuthService;
 import securevault.server.security.M2mAuthenticator;
 import securevault.server.security.NonceReplayCache;
+import securevault.server.security.TokenManager;
 
 /**
  * Entry point for SecureVault-Server (Core).
@@ -41,13 +39,6 @@ public class SecureVaultServer {
     private static final String LOG_LISTENING = "[Core] Listening internally on %s:%d%n";
     private static final String LOG_POOL_SATURATED = "[Core] Thread pool saturated, closing connection.";
     private static final String LOG_ACCEPT_ERROR = "[Core] Error in accept(): ";
-
-    private static final String SEED_OPERATOR_USERNAME = "operator1";
-    private static final String ZERO_UUID = "00000000-0000-0000-0000-000000000000";
-    private static final String KEY_CLIENT_IP = "clientIp";
-    private static final String KEY_RECEIVED_BYTES = "receivedBytes";
-    private static final String KEY_DB_READY = "dbReady";
-    private static final String MSG_CORE_READY = "M2M channel and Core operational";
 
     private final String bindHost;
     private final int port;
@@ -130,7 +121,8 @@ public class SecureVaultServer {
     public static void main(String[] args) throws Exception {
         ServerConfig config = ServerConfig.fromEnv();
         try (DatabaseConnectionFactory dbFactory = new DatabaseConnectionFactory(
-                config.getDbUrl(), config.getDbUser(), config.getDbPassword())) {
+                config.getDbUrl(), config.getDbUser(), config.getDbPassword());
+             TokenManager tokenManager = new TokenManager(config.getTokenSigningKey())) {
 
             RoleRepository roleRepo = new RoleRepository(dbFactory);
             UserRepository userRepo = new UserRepository(dbFactory);
@@ -143,23 +135,20 @@ public class SecureVaultServer {
                     new NonceReplayCache()
             );
 
-            CoreRequestHandler baseHandler = (clientIp, clientFrameBytes) -> {
-                Map<String, Object> data = new LinkedHashMap<>();
-                data.put(KEY_CLIENT_IP, clientIp);
-                data.put(KEY_RECEIVED_BYTES, clientFrameBytes.length);
-                data.put(KEY_DB_READY, userRepo.existsActiveUser(SEED_OPERATOR_USERNAME)
-                        && !revokedRepo.isTokenRevoked(ZERO_UUID));
+            CoreAuthService authService = new CoreAuthService.Builder()
+                    .userStore(userRepo)
+                    .revokedTokenStore(revokedRepo)
+                    .tokenManager(tokenManager)
+                    .tokenTtlSeconds(config.getTokenTtlSeconds())
+                    .build();
 
-                Map<String, Object> resp = new LinkedHashMap<>();
-                resp.put(M2mProtocol.FIELD_STATUS, M2mProtocol.STATUS_OK);
-                resp.put(M2mProtocol.FIELD_CODE, M2mProtocol.CODE_OK);
-                resp.put(M2mProtocol.FIELD_MESSAGE, MSG_CORE_READY);
-                resp.put(M2mProtocol.FIELD_TIMESTAMP_MS, System.currentTimeMillis());
-                resp.put(M2mProtocol.FIELD_DATA, data);
-                return MiniJson.toJson(resp).getBytes(StandardCharsets.UTF_8);
-            };
+            CoreRequestHandler routerHandler = new CoreRouterHandler(
+                    config.getCorePrivateKey(),
+                    new NonceReplayCache(),
+                    authService
+            );
 
-            new SecureVaultServer(config.getBindHost(), config.getPort(), m2mAuth, baseHandler).start();
+            new SecureVaultServer(config.getBindHost(), config.getPort(), m2mAuth, routerHandler).start();
         }
     }
 }

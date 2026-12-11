@@ -13,7 +13,7 @@ import securevault.server.domain.Username;
  * Parameterized queries over {@code users}, {@code roles}, and {@code user_credentials}.
  * Respects least privilege for {@code sv_core_app} (SELECT on users/roles; SELECT/UPDATE on user_credentials).
  */
-public final class UserRepository {
+public final class UserRepository implements UserAuthStore {
 
     private static final int PARAM_USERNAME = 1;
     private static final int PARAM_SUCCESS_USER_ID = 1;
