@@ -7,6 +7,7 @@ import java.net.Socket;
 import java.security.GeneralSecurityException;
 import java.security.KeyStore;
 import java.util.Arrays;
+import java.util.Locale;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.RejectedExecutionException;
@@ -37,6 +38,9 @@ public class SecureVaultProxy {
     private static final int QUEUE_CAPACITY = 128;
 
     private static final String KEYSTORE_TYPE_JKS = "JKS";
+    private static final String KEYSTORE_TYPE_PKCS12 = "PKCS12";
+    private static final String EXT_P12 = ".p12";
+    private static final String EXT_PFX = ".pfx";
     private static final String TLS_PROTOCOL_V12 = "TLSv1.2";
     private static final char WIPE_CHAR = '\0';
     private static final String SHUTDOWN_THREAD_NAME = "proxy-shutdown";
@@ -127,7 +131,7 @@ public class SecureVaultProxy {
 
         char[] ksPass = ksPassEnv.toCharArray();
         try (FileInputStream fis = new FileInputStream(ksPath)) {
-            KeyStore ks = KeyStore.getInstance(KEYSTORE_TYPE_JKS);
+            KeyStore ks = KeyStore.getInstance(resolveKeyStoreType(ksPath));
             ks.load(fis, ksPass);
             KeyManagerFactory kmf = KeyManagerFactory.getInstance(KeyManagerFactory.getDefaultAlgorithm());
             kmf.init(ks, ksPass);
@@ -141,6 +145,13 @@ public class SecureVaultProxy {
         } finally {
             Arrays.fill(ksPass, WIPE_CHAR);
         }
+    }
+
+    private static String resolveKeyStoreType(String path) {
+        String lower = path.trim().toLowerCase(Locale.ROOT);
+        return (lower.endsWith(EXT_P12) || lower.endsWith(EXT_PFX))
+                ? KEYSTORE_TYPE_PKCS12
+                : KEYSTORE_TYPE_JKS;
     }
 
     public void stop() {
