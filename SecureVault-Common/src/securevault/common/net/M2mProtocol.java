@@ -1,7 +1,12 @@
 package securevault.common.net;
 
+import java.nio.charset.StandardCharsets;
+import java.util.LinkedHashMap;
+import java.util.Map;
+import securevault.common.util.MiniJson;
+
 /**
- * Constantes y constructores canónicos del protocolo M2M Proxy &lt;-&gt; Core (v1.0).
+ * Canonical constants and helpers for the Proxy &lt;-&gt; Core M2M protocol (v1.0).
  */
 public final class M2mProtocol {
 
@@ -13,6 +18,7 @@ public final class M2mProtocol {
     public static final String FIELD_RESPONSE_FRAME_B64 = "responseFrameBase64";
     public static final String FIELD_HMAC = "hmac";
 
+    public static final String FIELD_ACTION = "action";
     public static final String FIELD_STATUS = "status";
     public static final String FIELD_CODE = "code";
     public static final String FIELD_MESSAGE = "message";
@@ -22,6 +28,7 @@ public final class M2mProtocol {
     public static final String STATUS_OK = "OK";
     public static final String STATUS_ERROR = "ERROR";
     public static final String CODE_OK = "200_OK";
+    public static final String CODE_BAD_REQUEST = "400_BAD_REQUEST";
     public static final String CODE_RATE_LIMIT = "429_RATE_LIMIT";
     public static final String CODE_INTERNAL_ERROR = "500_INTERNAL_ERROR";
 
@@ -34,7 +41,7 @@ public final class M2mProtocol {
     }
 
     /**
-     * Cadena canónica Proxy -&gt; Core:
+     * Canonical signing string for Proxy -&gt; Core:
      * {@code accessKeyId|proxyTimestampMs|proxyNonce|clientIp|clientFrameBase64}
      */
     public static String buildRequestCanonical(
@@ -51,7 +58,7 @@ public final class M2mProtocol {
     }
 
     /**
-     * Cadena canónica Core -&gt; Proxy:
+     * Canonical signing string for Core -&gt; Proxy:
      * {@code proxyTimestampMs|proxyNonce|responseFrameBase64}
      */
     public static String buildResponseCanonical(
@@ -61,5 +68,16 @@ public final class M2mProtocol {
         return proxyTimestampMs
                 + CANONICAL_SEPARATOR + proxyNonce
                 + CANONICAL_SEPARATOR + responseFrameBase64;
+    }
+
+    /**
+     * Builds a UTF-8 JSON error payload without hardcoded raw JSON strings.
+     */
+    public static byte[] buildErrorJsonBytes(String code, String message) {
+        Map<String, Object> err = new LinkedHashMap<>();
+        err.put(FIELD_STATUS, STATUS_ERROR);
+        err.put(FIELD_CODE, code);
+        err.put(FIELD_MESSAGE, message);
+        return MiniJson.toJson(err).getBytes(StandardCharsets.UTF_8);
     }
 }

@@ -10,8 +10,8 @@ import javax.crypto.spec.GCMParameterSpec;
 import javax.crypto.spec.SecretKeySpec;
 
 /**
- * Utilidad sin estado para cifrado autenticado {@code AES-256-GCM} (transporte y reposo).
- * Usa IV aleatorio de 12 bytes y tag de autenticación de 128 bits.
+ * Stateless utility for {@code AES-256-GCM} authenticated encryption (in transit and at rest).
+ * Uses a 12-byte random IV and a 128-bit authentication tag.
  */
 public final class AesGcmUtil {
 
@@ -25,12 +25,12 @@ public final class AesGcmUtil {
     private static final int MIN_AAD_BYTES = 1;
     private static final byte WIPE_BYTE = 0;
 
-    private static final String ERR_INVALID_KEY_LEN = "La clave AES-256 debe tener exactamente 32 bytes.";
-    private static final String ERR_INVALID_IV_LEN = "El IV de AES-GCM debe tener exactamente 12 bytes.";
-    private static final String ERR_NULL_INPUT = "Los datos de entrada no pueden ser nulos.";
-    private static final String ERR_KEY_GEN = "Error al generar clave efímera AES-256.";
-    private static final String ERR_ENCRYPT = "Error al cifrar con AES-256-GCM.";
-    private static final String ERR_DECRYPT = "Error al descifrar o verificar tag AES-256-GCM.";
+    private static final String ERR_INVALID_KEY_LEN = "AES-256 key must be exactly 32 bytes.";
+    private static final String ERR_INVALID_IV_LEN = "AES-GCM IV must be exactly 12 bytes.";
+    private static final String ERR_NULL_INPUT = "Input data cannot be null.";
+    private static final String ERR_KEY_GEN = "Failed to generate ephemeral AES-256 key.";
+    private static final String ERR_ENCRYPT = "Failed to encrypt with AES-256-GCM.";
+    private static final String ERR_DECRYPT = "Failed to decrypt or verify AES-256-GCM tag.";
 
     private static final SecureRandom SECURE_RANDOM = new SecureRandom();
 

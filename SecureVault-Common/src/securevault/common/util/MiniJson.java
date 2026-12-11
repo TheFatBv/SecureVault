@@ -6,8 +6,8 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * Parser y serializador JSON mínimo en JDK 8 puro (sin dependencias externas).
- * Incluye límite de profundidad de anidación para mitigar ataques DoS por recursión.
+ * Minimal pure-JDK 8 JSON parser and serializer (no external dependencies).
+ * Enforces a maximum nesting depth to mitigate recursion-based DoS attacks.
  */
 public final class MiniJson {
 
@@ -64,23 +64,23 @@ public final class MiniJson {
     private static final String ESCAPED_TAB = "\\t";
     private static final String UNICODE_ESCAPE_FORMAT = "\\u%04x";
 
-    private static final String ERR_EMPTY_JSON = "JSON vacío o nulo.";
-    private static final String ERR_TRAILING_CONTENT = "Contenido inesperado al final del JSON.";
-    private static final String ERR_ROOT_NOT_OBJECT = "Se esperaba un objeto JSON raíz.";
-    private static final String ERR_MISSING_STRING_PREFIX = "Campo string obligatorio ausente o vacío: ";
-    private static final String ERR_MISSING_NUMBER_PREFIX = "Campo numérico obligatorio inválido: ";
-    private static final String ERR_MAX_DEPTH = "Profundidad máxima de JSON excedida.";
-    private static final String ERR_UNEXPECTED_EOF = "Fin inesperado de JSON.";
-    private static final String ERR_INVALID_CHAR_AT = "Carácter JSON inválido en posición ";
-    private static final String ERR_EXPECTED_KEY_AT = "Se esperaba clave string en posición ";
-    private static final String ERR_INCOMPLETE_ESCAPE = "Escape JSON incompleto.";
-    private static final String ERR_INCOMPLETE_UNICODE = "Escape \\u incompleto.";
-    private static final String ERR_INVALID_ESCAPE_PREFIX = "Escape JSON inválido: \\";
-    private static final String ERR_UNESCAPED_CONTROL = "Carácter de control sin escapar en string JSON.";
-    private static final String ERR_UNCLOSED_STRING = "String JSON sin cerrar.";
-    private static final String ERR_INVALID_NUMBER_PREFIX = "Número JSON inválido: ";
-    private static final String ERR_INVALID_LITERAL_AT = "Literal JSON inválido en posición ";
-    private static final String ERR_EXPECTED_CHAR_FMT = "Se esperaba '%c' en posición %d";
+    private static final String ERR_EMPTY_JSON = "JSON input is null or empty.";
+    private static final String ERR_TRAILING_CONTENT = "Unexpected trailing content in JSON.";
+    private static final String ERR_ROOT_NOT_OBJECT = "Expected a root JSON object.";
+    private static final String ERR_MISSING_STRING_PREFIX = "Missing or blank required string field: ";
+    private static final String ERR_MISSING_NUMBER_PREFIX = "Missing or invalid required numeric field: ";
+    private static final String ERR_MAX_DEPTH = "Maximum JSON nesting depth exceeded.";
+    private static final String ERR_UNEXPECTED_EOF = "Unexpected end of JSON input.";
+    private static final String ERR_INVALID_CHAR_AT = "Invalid JSON character at position ";
+    private static final String ERR_EXPECTED_KEY_AT = "Expected string key at position ";
+    private static final String ERR_INCOMPLETE_ESCAPE = "Incomplete JSON escape sequence.";
+    private static final String ERR_INCOMPLETE_UNICODE = "Incomplete \\u Unicode escape sequence.";
+    private static final String ERR_INVALID_ESCAPE_PREFIX = "Invalid JSON escape sequence: \\";
+    private static final String ERR_UNESCAPED_CONTROL = "Unescaped control character in JSON string.";
+    private static final String ERR_UNCLOSED_STRING = "Unterminated JSON string.";
+    private static final String ERR_INVALID_NUMBER_PREFIX = "Invalid JSON number: ";
+    private static final String ERR_INVALID_LITERAL_AT = "Invalid JSON literal at position ";
+    private static final String ERR_EXPECTED_CHAR_FMT = "Expected '%c' at position %d";
 
     private final String input;
     private int pos;

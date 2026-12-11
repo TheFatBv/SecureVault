@@ -16,8 +16,8 @@ import javax.crypto.spec.OAEPParameterSpec;
 import javax.crypto.spec.PSource;
 
 /**
- * Utilidad sin estado para cifrado híbrido {@code RSA-2048 OAEP-SHA256}
- * y firma digital {@code SHA256withRSA} (No Repudio).
+ * Stateless utility for {@code RSA-2048 OAEP-SHA256} hybrid encryption
+ * and {@code SHA256withRSA} digital signatures (Non-Repudiation).
  */
 public final class RsaCryptoUtil {
 
@@ -29,13 +29,13 @@ public final class RsaCryptoUtil {
     private static final String OAEP_MGF_ALG = "MGF1";
     private static final String SIGNATURE_ALGORITHM = "SHA256withRSA";
 
-    private static final String ERR_NULL_PARAM = "Los parámetros criptográficos RSA no pueden ser nulos.";
-    private static final String ERR_KEYPAIR_GEN = "Error al generar par de llaves RSA-2048.";
-    private static final String ERR_RSA_ENCRYPT = "Error al cifrar con RSA-OAEP.";
-    private static final String ERR_RSA_DECRYPT = "Error al descifrar con RSA-OAEP.";
-    private static final String ERR_SIGN = "Error al firmar datos con SHA256withRSA.";
-    private static final String ERR_VERIFY = "Error al verificar firma SHA256withRSA.";
-    private static final String ERR_KEY_DECODE = "Error al decodificar llave RSA.";
+    private static final String ERR_NULL_PARAM = "RSA cryptographic parameters cannot be null.";
+    private static final String ERR_KEYPAIR_GEN = "Failed to generate RSA-2048 key pair.";
+    private static final String ERR_RSA_ENCRYPT = "Failed to encrypt with RSA-OAEP.";
+    private static final String ERR_RSA_DECRYPT = "Failed to decrypt with RSA-OAEP.";
+    private static final String ERR_SIGN = "Failed to sign data with SHA256withRSA.";
+    private static final String ERR_VERIFY = "Failed to verify SHA256withRSA signature.";
+    private static final String ERR_KEY_DECODE = "Failed to decode RSA key.";
 
     private static final SecureRandom SECURE_RANDOM = new SecureRandom();
     private static final OAEPParameterSpec OAEP_SHA256_SPEC = new OAEPParameterSpec(

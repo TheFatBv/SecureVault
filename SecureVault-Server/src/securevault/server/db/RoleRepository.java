@@ -10,7 +10,7 @@ import java.util.Optional;
 import securevault.server.domain.RoleName;
 
 /**
- * Acceso de solo lectura a la tabla {@code roles} mediante PreparedStatement.
+ * Read-only access to the {@code roles} table using parameterized {@link PreparedStatement} queries.
  */
 public final class RoleRepository {
 

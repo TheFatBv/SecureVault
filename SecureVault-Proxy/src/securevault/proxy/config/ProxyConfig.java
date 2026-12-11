@@ -6,7 +6,7 @@ import securevault.common.net.FrameCodec;
 import securevault.common.security.ReadOnceBytes;
 
 /**
- * Configuración del Proxy leída exclusivamente desde variables de entorno (cero secretos hardcodeados).
+ * Proxy configuration loaded exclusively from OS environment variables (zero hardcoded secrets).
  */
 public final class ProxyConfig {
 
@@ -34,9 +34,9 @@ public final class ProxyConfig {
     private static final long MAX_RATE_LIMIT_WINDOW_MS = 3_600_000L;
     private static final byte WIPE_BYTE = 0;
 
-    private static final String ERR_MISSING_ENV_PREFIX = "Variable de entorno obligatoria faltante: ";
-    private static final String ERR_PSK_TOO_SHORT = "SECUREVAULT_PSK debe tener al menos 32 bytes.";
-    private static final String ERR_OUT_OF_RANGE_FMT = "Valor fuera de rango [%s,%s]: %s";
+    private static final String ERR_MISSING_ENV_PREFIX = "Missing required environment variable: ";
+    private static final String ERR_PSK_TOO_SHORT = "SECUREVAULT_PSK must be at least 32 bytes long.";
+    private static final String ERR_OUT_OF_RANGE_FMT = "Value out of range [%s,%s]: %s";
 
     private final int proxyPort;
     private final boolean tlsEnabled;

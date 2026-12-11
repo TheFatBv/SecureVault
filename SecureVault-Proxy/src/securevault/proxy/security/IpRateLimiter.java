@@ -5,7 +5,7 @@ import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
- * Limitador de tasa por dirección IP (ventana fija thread-safe) para mitigar DoS y fuerza bruta.
+ * Thread-safe fixed-window per-IP rate limiter to mitigate DoS and brute-force attacks.
  */
 public final class IpRateLimiter {
 
@@ -17,7 +17,7 @@ public final class IpRateLimiter {
     private static final long EXPIRY_WINDOW_MULTIPLIER = 2L;
 
     private static final String UNKNOWN_CLIENT_IP = "unknown";
-    private static final String ERR_INVALID_PARAMS = "Parámetros de RateLimiter inválidos.";
+    private static final String ERR_INVALID_PARAMS = "Invalid RateLimiter parameters.";
 
     private final int maxRequests;
     private final long windowMs;

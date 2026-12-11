@@ -1,7 +1,7 @@
 package securevault.server.security;
 
 /**
- * Excepción lanzada cuando un token es inválido, está malformado, expirado o alterado.
+ * Exception thrown when a token is invalid, malformed, expired, or tampered with.
  */
 public class TokenException extends Exception {
 

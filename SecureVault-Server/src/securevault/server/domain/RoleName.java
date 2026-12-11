@@ -8,7 +8,7 @@ import java.util.Objects;
 import java.util.Set;
 
 /**
- * Primitiva de Dominio inmutable para roles RBAC permitidos.
+ * Immutable Domain Primitive for allowed RBAC roles.
  */
 public final class RoleName {
 
@@ -19,7 +19,7 @@ public final class RoleName {
     private static final Set<String> ALLOWED = Collections.unmodifiableSet(
             new HashSet<>(Arrays.asList(OPERATOR, AUTHORIZER, AUDITOR))
     );
-    private static final String ERR_INVALID = "Rol no permitido en el sistema.";
+    private static final String ERR_INVALID = "Role is not permitted in the system.";
 
     private final String value;
 

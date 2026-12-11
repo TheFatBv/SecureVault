@@ -5,7 +5,7 @@ import java.math.RoundingMode;
 import java.util.Objects;
 
 /**
- * Primitiva de Dominio inmutable para montos financieros acotados y positivos.
+ * Immutable Domain Primitive for bounded positive financial amounts.
  */
 public final class OrderAmount {
 
@@ -16,9 +16,10 @@ public final class OrderAmount {
     private static final int MAX_SCALE = 2;
     private static final int COMPARE_ZERO = 0;
 
-    private static final String ERR_INVALID_RANGE = "Monto inválido: debe estar entre 0.01 y 10000000.00 con máximo 2 decimales.";
-    private static final String ERR_REQUIRED = "El monto es obligatorio.";
-    private static final String ERR_INVALID_FORMAT = "Formato numérico de monto inválido.";
+    private static final String ERR_INVALID_RANGE =
+            "Invalid amount: must be between 0.01 and 10000000.00 with at most 2 decimal places.";
+    private static final String ERR_REQUIRED = "Order amount is required.";
+    private static final String ERR_INVALID_FORMAT = "Invalid numeric amount format.";
 
     private final BigDecimal value;
 

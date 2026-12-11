@@ -5,7 +5,7 @@ import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
- * Caché en memoria thread-safe para rechazar nonces repetidos dentro de su ventana TTL (anti-replay).
+ * Thread-safe in-memory cache that rejects replayed nonces within their TTL window.
  */
 public final class NonceReplayCache {
 

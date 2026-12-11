@@ -8,8 +8,8 @@ import java.io.InputStream;
 import java.io.OutputStream;
 
 /**
- * Códec de tramas binarias con prefijo de longitud de 4 bytes (int32 big-endian).
- * Valida {@code 0 < length <= maxFrameBytes} antes de reservar memoria para mitigar DoS.
+ * Binary frame codec with a 4-byte big-endian int32 length prefix.
+ * Enforces {@code 0 < length <= maxFrameBytes} before allocating memory to mitigate DoS attacks.
  */
 public final class FrameCodec {
 
@@ -22,8 +22,8 @@ public final class FrameCodec {
     public static final int DEFAULT_MAX_M2M_FRAME_BYTES = M2M_MAX_MIB * BYTES_PER_MIB;
 
     private static final int MIN_FRAME_BYTES = 1;
-    private static final String ERR_INVALID_INCOMING_SIZE = "Tamaño de trama inválido o excedido.";
-    private static final String ERR_INVALID_OUTGOING_PAYLOAD = "Payload saliente inválido o excede el límite de trama.";
+    private static final String ERR_INVALID_INCOMING_SIZE = "Incoming frame size is invalid or exceeds limit.";
+    private static final String ERR_INVALID_OUTGOING_PAYLOAD = "Outgoing payload is invalid or exceeds frame limit.";
 
     private FrameCodec() {
     }

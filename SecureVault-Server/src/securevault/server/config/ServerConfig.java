@@ -6,7 +6,7 @@ import securevault.common.security.ReadOnceBytes;
 import securevault.common.security.ReadOnceChars;
 
 /**
- * Configuración central de SecureVault-Server leída desde variables de entorno.
+ * Core configuration for SecureVault-Server loaded exclusively from OS environment variables.
  */
 public final class ServerConfig {
 
@@ -20,15 +20,16 @@ public final class ServerConfig {
 
     private static final String DEFAULT_BIND_HOST = "127.0.0.1";
     private static final int DEFAULT_CORE_PORT = 9090;
+
     private static final int MIN_PORT = 1;
     private static final int MAX_PORT = 65535;
     private static final int MIN_PSK_BYTES = 32;
     private static final byte WIPE_BYTE = 0;
     private static final char WIPE_CHAR = '\0';
 
-    private static final String ERR_MISSING_ENV_PREFIX = "Variable de entorno obligatoria faltante: ";
-    private static final String ERR_PSK_TOO_SHORT = "SECUREVAULT_PSK debe tener al menos 32 bytes.";
-    private static final String ERR_PORT_OUT_OF_RANGE = "Puerto Core fuera de rango: ";
+    private static final String ERR_MISSING_ENV_PREFIX = "Missing required environment variable: ";
+    private static final String ERR_PSK_TOO_SHORT = "SECUREVAULT_PSK must be at least 32 bytes long.";
+    private static final String ERR_PORT_OUT_OF_RANGE = "Core port out of range: ";
 
     private final String bindHost;
     private final int port;

@@ -6,15 +6,15 @@ import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 
 /**
- * Contenedor Read-Once para secretos textuales (contraseñas, PIN, OTP) en {@code char[]}.
- * Garantiza lectura única y limpieza inmediata en memoria con {@code '\0'}.
+ * Read-Once container for text secrets (passwords, PINs, OTPs) in {@code char[]}.
+ * Enforces single-read semantics and immediate memory wiping with {@code '\0'}.
  */
 public final class ReadOnceChars implements AutoCloseable {
 
     private static final char WIPE_CHAR = '\0';
     private static final byte WIPE_BYTE = 0;
-    private static final String ERR_NULL_SECRET = "El secreto no puede ser nulo.";
-    private static final String ERR_ALREADY_CONSUMED = "El secreto Read-Once ya fue consumido o limpiado.";
+    private static final String ERR_NULL_SECRET = "Secret char array cannot be null.";
+    private static final String ERR_ALREADY_CONSUMED = "Read-Once text secret has already been consumed or wiped.";
 
     private char[] data;
     private boolean consumed;
@@ -28,8 +28,8 @@ public final class ReadOnceChars implements AutoCloseable {
     }
 
     /**
-     * Devuelve una copia del arreglo y limpia el buffer interno.
-     * El llamador debe limpiar el arreglo devuelto con {@link Arrays#fill(char[], char)}.
+     * Returns a copy of the char array and wipes the internal buffer.
+     * The caller must wipe the returned array using {@link Arrays#fill(char[], char)}.
      */
     public synchronized char[] consume() {
         ensureAvailable();
@@ -39,8 +39,8 @@ public final class ReadOnceChars implements AutoCloseable {
     }
 
     /**
-     * Convierte el secreto a UTF-8 sin crear objetos {@link String} y limpia el buffer interno.
-     * El llamador debe limpiar el {@code byte[]} devuelto con {@link Arrays#fill(byte[], byte)}.
+     * Encodes the secret to UTF-8 without creating {@link String} objects and wipes the internal buffer.
+     * The caller must wipe the returned {@code byte[]} using {@link Arrays#fill(byte[], byte)}.
      */
     public synchronized byte[] consumeAsUtf8Bytes() {
         ensureAvailable();

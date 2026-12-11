@@ -1,7 +1,7 @@
 package securevault.server.domain;
 
 /**
- * Excepción lanzada cuando una entrada viola invariantes de una Primitiva de Dominio.
+ * Exception thrown when an input violates a Domain Primitive invariant.
  */
 public class DomainValidationException extends IllegalArgumentException {
 

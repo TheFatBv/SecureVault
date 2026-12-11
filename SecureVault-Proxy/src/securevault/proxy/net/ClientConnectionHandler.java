@@ -4,12 +4,12 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.Socket;
-import java.nio.charset.StandardCharsets;
 import securevault.common.net.FrameCodec;
+import securevault.common.net.M2mProtocol;
 import securevault.proxy.security.IpRateLimiter;
 
 /**
- * Manejador de conexión individual en el Proxy con timeout anti-Slowloris y lectura acotada.
+ * Per-connection Proxy handler with anti-Slowloris socket timeout and bounded frame reads.
  */
 public final class ClientConnectionHandler implements Runnable {
 
@@ -17,15 +17,20 @@ public final class ClientConnectionHandler implements Runnable {
 
     private static final int MIN_RESPONSE_LENGTH = 1;
     private static final String UNKNOWN_CLIENT_IP = "unknown";
-    private static final String LOG_CONN_CLOSED = "[Proxy] Conexión cerrada/rechazada (%s): %s%n";
-    private static final String LOG_FRAME_ERROR = "[Proxy] Error procesando trama (%s): %s%n";
-    private static final String LOG_RATE_LIMIT = "[Proxy] Rate limit excedido para %s%n";
-    private static final byte[] GENERIC_ERROR_JSON =
-            "{\"status\":\"ERROR\",\"code\":\"400_BAD_REQUEST\",\"message\":\"Trama inválida o no procesable.\"}"
-                    .getBytes(StandardCharsets.UTF_8);
-    private static final byte[] RATE_LIMIT_JSON =
-            "{\"status\":\"ERROR\",\"code\":\"429_RATE_LIMIT\",\"message\":\"Demasiadas solicitudes. Intente más tarde.\"}"
-                    .getBytes(StandardCharsets.UTF_8);
+    private static final String LOG_CONN_CLOSED = "[Proxy] Connection closed/rejected (%s): %s%n";
+    private static final String LOG_FRAME_ERROR = "[Proxy] Error processing frame (%s): %s%n";
+    private static final String LOG_RATE_LIMIT = "[Proxy] Rate limit exceeded for %s%n";
+    private static final String MSG_INVALID_FRAME = "Invalid or unprocessable frame.";
+    private static final String MSG_RATE_LIMIT = "Too many requests. Please try again later.";
+
+    private static final byte[] GENERIC_ERROR_JSON = M2mProtocol.buildErrorJsonBytes(
+            M2mProtocol.CODE_BAD_REQUEST,
+            MSG_INVALID_FRAME
+    );
+    private static final byte[] RATE_LIMIT_JSON = M2mProtocol.buildErrorJsonBytes(
+            M2mProtocol.CODE_RATE_LIMIT,
+            MSG_RATE_LIMIT
+    );
 
     private final Socket socket;
     private final int maxFrameBytes;
@@ -82,7 +87,7 @@ public final class ClientConnectionHandler implements Runnable {
             try {
                 FrameCodec.writeFrame(socket.getOutputStream(), GENERIC_ERROR_JSON, maxFrameBytes);
             } catch (IOException ignored) {
-                // Socket ya cerrado o no escribible.
+                // Socket already closed or not writable.
             }
         } finally {
             closeQuietly(socket);
@@ -95,7 +100,7 @@ public final class ClientConnectionHandler implements Runnable {
                 s.close();
             }
         } catch (IOException ignored) {
-            // Ignorar error al cerrar.
+            // Ignore close errors.
         }
     }
 }

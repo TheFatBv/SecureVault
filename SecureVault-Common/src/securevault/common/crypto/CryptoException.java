@@ -1,7 +1,7 @@
 package securevault.common.crypto;
 
 /**
- * Excepción unificada para errores de cifrado, descifrado, firma o verificación.
+ * Unified exception for encryption, decryption, signing, and verification errors.
  */
 public class CryptoException extends Exception {
 

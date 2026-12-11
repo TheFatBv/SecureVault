@@ -4,13 +4,13 @@ import java.util.Objects;
 import java.util.regex.Pattern;
 
 /**
- * Primitiva de Dominio inmutable para nombres de beneficiarios permitidos.
+ * Immutable Domain Primitive for allowed beneficiary names.
  */
 public final class BeneficiaryName {
 
     private static final String REGEX = "^[\\p{L}0-9 .,'&-]{3,120}$";
     private static final Pattern PATTERN = Pattern.compile(REGEX);
-    private static final String ERR_INVALID = "Nombre de beneficiario inválido (3-120 caracteres permitidos).";
+    private static final String ERR_INVALID = "Invalid beneficiary name (3-120 allowed characters).";
 
     private final String value;
 

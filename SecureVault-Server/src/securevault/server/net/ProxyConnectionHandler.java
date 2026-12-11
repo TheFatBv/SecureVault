@@ -6,15 +6,15 @@ import securevault.common.net.FrameCodec;
 import securevault.server.security.M2mAuthenticator;
 
 /**
- * Atiende una conexión entrante al Core: lee trama acotada, exige M2M HMAC válido
- * y cierra el socket de inmediato si la verificación M2M falla.
+ * Handles an incoming Core connection: reads a bounded frame, requires a valid M2M HMAC,
+ * and closes the socket immediately if M2M verification fails.
  */
 public final class ProxyConnectionHandler implements Runnable {
 
     private static final int DEFAULT_SO_TIMEOUT_MS = 15_000;
     private static final String UNKNOWN_REMOTE_IP = "unknown";
-    private static final String LOG_M2M_REJECTED = "[Core] Trama M2M rechazada desde %s: %s%n";
-    private static final String LOG_CONN_ERROR = "[Core] Error en conexión desde %s: %s%n";
+    private static final String LOG_M2M_REJECTED = "[Core] M2M frame rejected from %s: %s%n";
+    private static final String LOG_CONN_ERROR = "[Core] Connection error from %s: %s%n";
 
     private final Socket socket;
     private final M2mAuthenticator m2mAuth;
@@ -46,7 +46,7 @@ public final class ProxyConnectionHandler implements Runnable {
                 return;
             }
 
-            // Si falla accessKeyId, timestamp, nonce o HMAC, lanza excepción y cierra sin responder.
+            // If accessKeyId, timestamp, nonce, or HMAC fails, throws and closes without responding.
             M2mAuthenticator.VerifiedM2mRequest verified = m2mAuth.verifyAndExtract(rawM2m);
 
             byte[] clientResponse = requestHandler.handle(
@@ -70,7 +70,7 @@ public final class ProxyConnectionHandler implements Runnable {
                 s.close();
             }
         } catch (IOException ignored) {
-            // Ignorar al cerrar.
+            // Ignore close errors.
         }
     }
 }

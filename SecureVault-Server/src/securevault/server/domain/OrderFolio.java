@@ -5,13 +5,13 @@ import java.util.Objects;
 import java.util.regex.Pattern;
 
 /**
- * Primitiva de Dominio inmutable para folios de órdenes financieras.
+ * Immutable Domain Primitive for financial order folios.
  */
 public final class OrderFolio {
 
     private static final String REGEX = "^[A-Z0-9-]{6,36}$";
     private static final Pattern PATTERN = Pattern.compile(REGEX);
-    private static final String ERR_INVALID = "Folio inválido (6-36 caracteres A-Z, 0-9 o '-').";
+    private static final String ERR_INVALID = "Invalid folio (6-36 characters: A-Z, 0-9, or '-').";
 
     private final String value;
 

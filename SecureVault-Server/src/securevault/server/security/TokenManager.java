@@ -1,28 +1,26 @@
 package securevault.server.security;
 
 import java.nio.charset.StandardCharsets;
-import java.security.GeneralSecurityException;
 import java.security.MessageDigest;
+import java.time.Instant;
 import java.util.Arrays;
 import java.util.Base64;
-import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.UUID;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
-import javax.crypto.Mac;
-import javax.crypto.spec.SecretKeySpec;
+import securevault.common.crypto.CryptoException;
+import securevault.common.crypto.HmacUtil;
 import securevault.common.security.ReadOnceBytes;
+import securevault.common.util.MiniJson;
 
 /**
- * Manejador de tokens de sesión con formato {@code Header.Payload.Signature}
- * firmado con {@code HmacSHA256} y verificado en tiempo constante.
+ * Session token manager using {@code Header.Payload.Signature} format (JWT HS256)
+ * signed with {@code HmacSHA256} and verified in constant time.
  */
 public final class TokenManager implements AutoCloseable {
 
-    private static final String HMAC_ALGORITHM = "HmacSHA256";
     private static final String HEADER_ALG_VALUE = "HS256";
-    private static final String HEADER_TYP_VALUE = "SVT";
+    private static final String HEADER_TYP_VALUE = "JWT";
 
     private static final String CLAIM_ALG = "alg";
     private static final String CLAIM_TYP = "typ";
@@ -44,49 +42,28 @@ public final class TokenManager implements AutoCloseable {
     private static final int MIN_SIGNING_KEY_BYTES = 32;
     private static final int MIN_VALID_ID = 1;
     private static final long MIN_VALID_TTL_SEC = 1L;
-    private static final long MILLIS_PER_SECOND = 1000L;
     private static final long MAX_CLOCK_SKEW_SEC = 5L;
     private static final byte WIPE_BYTE = 0;
 
-    private static final String JSON_OPEN = "{";
-    private static final String JSON_CLOSE = "}";
-    private static final String JSON_COLON = ":";
-    private static final String JSON_COMMA = ",";
-    private static final String JSON_QUOTE = "\"";
-    private static final String BACKSLASH = "\\";
-    private static final String ESCAPED_BACKSLASH = "\\\\";
-    private static final String ESCAPED_QUOTE = "\\\"";
-
-    private static final String HEADER_JSON = JSON_OPEN
-            + JSON_QUOTE + CLAIM_ALG + JSON_QUOTE + JSON_COLON + JSON_QUOTE + HEADER_ALG_VALUE + JSON_QUOTE + JSON_COMMA
-            + JSON_QUOTE + CLAIM_TYP + JSON_QUOTE + JSON_COLON + JSON_QUOTE + HEADER_TYP_VALUE + JSON_QUOTE
-            + JSON_CLOSE;
-
-    private static final Pattern JSON_FIELD_PATTERN = Pattern.compile(
-            "\"([a-zA-Z0-9_]+)\"\\s*:\\s*(?:\"((?:\\\\.|[^\"\\\\])*)\"|(-?\\d+))"
-    );
-    private static final int GROUP_KEY = 1;
-    private static final int GROUP_STRING_VAL = 2;
-    private static final int GROUP_NUMERIC_VAL = 3;
+    private static final String HEADER_JSON = buildHeaderJson();
 
     private static final String PART_NAME_HEADER = "Header";
     private static final String PART_NAME_PAYLOAD = "Payload";
 
-    private static final String ERR_KEY_TOO_SHORT = "La llave de firma de tokens debe tener al menos 32 bytes.";
-    private static final String ERR_INVALID_ISSUE_ARGS = "Parámetros inválidos para emitir token.";
-    private static final String ERR_EMPTY_TOKEN = "Token vacío o nulo.";
-    private static final String ERR_INVALID_FORMAT = "Formato de token inválido.";
-    private static final String ERR_MALFORMED_SIGNATURE = "Firma de token mal codificada.";
-    private static final String ERR_INVALID_SIGNATURE = "Firma de token inválida.";
-    private static final String ERR_UNSUPPORTED_HEADER = "Cabecera de token no soportada.";
-    private static final String ERR_MISSING_CLAIMS = "Claims obligatorios ausentes o inválidos.";
-    private static final String ERR_EXPIRED_TOKEN = "Token expirado.";
-    private static final String ERR_INVALID_IAT = "Fecha de emisión del token inválida.";
-    private static final String ERR_HMAC_CALC = "Error interno al calcular firma HMAC del token.";
-    private static final String ERR_MANAGER_CLOSED = "TokenManager ya fue cerrado y su llave fue limpiada.";
-    private static final String ERR_MALFORMED_JSON = "JSON de token malformado.";
-    private static final String ERR_MALFORMED_PART_SUFFIX = " de token mal codificado.";
-    private static final String ERR_INVALID_NUMERIC_CLAIM = "Claim numérico inválido: ";
+    private static final String ERR_KEY_TOO_SHORT = "Token signing key must be at least 32 bytes.";
+    private static final String ERR_INVALID_ISSUE_ARGS = "Invalid parameters for token generation.";
+    private static final String ERR_EMPTY_TOKEN = "Token is null or empty.";
+    private static final String ERR_INVALID_FORMAT = "Invalid token format.";
+    private static final String ERR_MALFORMED_SIGNATURE = "Malformed token signature encoding.";
+    private static final String ERR_INVALID_SIGNATURE = "Invalid token signature.";
+    private static final String ERR_UNSUPPORTED_HEADER = "Unsupported token header algorithm or type.";
+    private static final String ERR_MISSING_CLAIMS = "Required token claims are missing or invalid.";
+    private static final String ERR_EXPIRED_TOKEN = "Token has expired.";
+    private static final String ERR_INVALID_IAT = "Token issued-at timestamp is invalid.";
+    private static final String ERR_HMAC_CALC = "Failed to compute token HMAC signature.";
+    private static final String ERR_MANAGER_CLOSED = "TokenManager is closed and its signing key has been wiped.";
+    private static final String ERR_MALFORMED_JSON = "Malformed token JSON.";
+    private static final String ERR_MALFORMED_PART_SUFFIX = " token segment is malformed.";
 
     private final byte[] signingKey;
     private volatile boolean closed;
@@ -110,33 +87,63 @@ public final class TokenManager implements AutoCloseable {
         return container.consume();
     }
 
-    public String issueToken(int userId, String username, String role, long ttlSeconds) throws TokenException {
+    private static String buildHeaderJson() {
+        Map<String, Object> header = new LinkedHashMap<>();
+        header.put(CLAIM_ALG, HEADER_ALG_VALUE);
+        header.put(CLAIM_TYP, HEADER_TYP_VALUE);
+        return MiniJson.toJson(header);
+    }
+
+    /**
+     * Generates a signed {@code Header.Payload.Signature} token with a bounded TTL in seconds.
+     */
+    public String generateToken(int userId, String username, String role, long ttlSeconds) throws TokenException {
         ensureOpen();
         if (userId < MIN_VALID_ID || isBlank(username) || isBlank(role) || ttlSeconds < MIN_VALID_TTL_SEC) {
             throw new IllegalArgumentException(ERR_INVALID_ISSUE_ARGS);
         }
 
-        long nowSec = System.currentTimeMillis() / MILLIS_PER_SECOND;
-        long expSec = nowSec + ttlSeconds;
+        // 1. Header (Algorithm and Type)
+        String headerB64 = base64UrlEncode(HEADER_JSON.getBytes(StandardCharsets.UTF_8));
+
+        // 2. Payload (jti, sub, username, role, iat, exp)
+        Instant now = Instant.now();
+        long nowSec = now.getEpochSecond();
+        long expSec = now.plusSeconds(ttlSeconds).getEpochSecond();
         String jti = UUID.randomUUID().toString();
 
-        String payloadJson = JSON_OPEN
-                + jsonStringField(CLAIM_JTI, jti) + JSON_COMMA
-                + jsonNumberField(CLAIM_SUB, userId) + JSON_COMMA
-                + jsonStringField(CLAIM_USERNAME, username) + JSON_COMMA
-                + jsonStringField(CLAIM_ROLE, role) + JSON_COMMA
-                + jsonNumberField(CLAIM_IAT, nowSec) + JSON_COMMA
-                + jsonNumberField(CLAIM_EXP, expSec)
-                + JSON_CLOSE;
+        Map<String, Object> payload = new LinkedHashMap<>();
+        payload.put(CLAIM_JTI, jti);
+        payload.put(CLAIM_SUB, userId);
+        payload.put(CLAIM_USERNAME, username);
+        payload.put(CLAIM_ROLE, role);
+        payload.put(CLAIM_IAT, nowSec);
+        payload.put(CLAIM_EXP, expSec);
+        String payloadB64 = base64UrlEncode(MiniJson.toJson(payload).getBytes(StandardCharsets.UTF_8));
 
-        String headerB64 = base64UrlEncode(HEADER_JSON.getBytes(StandardCharsets.UTF_8));
-        String payloadB64 = base64UrlEncode(payloadJson.getBytes(StandardCharsets.UTF_8));
+        // 3. Cryptographic Signature (HmacSHA256)
         String signingInput = headerB64 + TOKEN_SEPARATOR + payloadB64;
+        String signatureB64 = computeHmacSignature(signingInput);
 
-        byte[] signature = computeHmac(signingInput.getBytes(StandardCharsets.UTF_8));
-        return signingInput + TOKEN_SEPARATOR + base64UrlEncode(signature);
+        // 4. Return assembled token (Header.Payload.Signature)
+        return signingInput + TOKEN_SEPARATOR + signatureB64;
     }
 
+    /**
+     * Validates a token signature, header, and expiration, returning {@code true} if valid.
+     */
+    public boolean validateToken(String token) {
+        try {
+            verifyAndParse(token);
+            return true;
+        } catch (TokenException ex) {
+            return false;
+        }
+    }
+
+    /**
+     * Verifies signature, header algorithm/type, and timestamps, returning immutable {@link TokenClaims}.
+     */
     public TokenClaims verifyAndParse(String token) throws TokenException {
         ensureOpen();
         if (isBlank(token)) {
@@ -152,7 +159,7 @@ public final class TokenManager implements AutoCloseable {
         }
 
         String signingInput = parts[INDEX_HEADER] + TOKEN_SEPARATOR + parts[INDEX_PAYLOAD];
-        byte[] expectedSig = computeHmac(signingInput.getBytes(StandardCharsets.UTF_8));
+        byte[] expectedSig = computeRawHmac(signingInput);
         byte[] actualSig;
         try {
             actualSig = Base64.getUrlDecoder().decode(parts[INDEX_SIGNATURE]);
@@ -164,25 +171,26 @@ public final class TokenManager implements AutoCloseable {
             throw new TokenException(ERR_INVALID_SIGNATURE);
         }
 
-        Map<String, String> headerMap = parseFlatJson(decodeUtf8(parts[INDEX_HEADER], PART_NAME_HEADER));
-        if (!HEADER_ALG_VALUE.equals(headerMap.get(CLAIM_ALG))
-                || !HEADER_TYP_VALUE.equals(headerMap.get(CLAIM_TYP))) {
+        Map<String, Object> headerMap = parseJsonSegment(decodeUtf8(parts[INDEX_HEADER], PART_NAME_HEADER));
+        Object alg = headerMap.get(CLAIM_ALG);
+        Object typ = headerMap.get(CLAIM_TYP);
+        if (!HEADER_ALG_VALUE.equals(alg) || !HEADER_TYP_VALUE.equals(typ)) {
             throw new TokenException(ERR_UNSUPPORTED_HEADER);
         }
 
-        Map<String, String> claims = parseFlatJson(decodeUtf8(parts[INDEX_PAYLOAD], PART_NAME_PAYLOAD));
-        String jti = claims.get(CLAIM_JTI);
-        String username = claims.get(CLAIM_USERNAME);
-        String role = claims.get(CLAIM_ROLE);
-        int userId = parseIntClaim(claims.get(CLAIM_SUB), CLAIM_SUB);
-        long iat = parseLongClaim(claims.get(CLAIM_IAT), CLAIM_IAT);
-        long exp = parseLongClaim(claims.get(CLAIM_EXP), CLAIM_EXP);
+        Map<String, Object> claims = parseJsonSegment(decodeUtf8(parts[INDEX_PAYLOAD], PART_NAME_PAYLOAD));
+        String jti = requireStringClaim(claims, CLAIM_JTI);
+        String username = requireStringClaim(claims, CLAIM_USERNAME);
+        String role = requireStringClaim(claims, CLAIM_ROLE);
+        int userId = requireIntClaim(claims, CLAIM_SUB);
+        long iat = requireLongClaim(claims, CLAIM_IAT);
+        long exp = requireLongClaim(claims, CLAIM_EXP);
 
-        if (isBlank(jti) || isBlank(username) || isBlank(role) || userId < MIN_VALID_ID) {
+        if (userId < MIN_VALID_ID) {
             throw new TokenException(ERR_MISSING_CLAIMS);
         }
 
-        long nowSec = System.currentTimeMillis() / MILLIS_PER_SECOND;
+        long nowSec = Instant.now().getEpochSecond();
         if (nowSec >= exp) {
             throw new TokenException(ERR_EXPIRED_TOKEN);
         }
@@ -193,12 +201,18 @@ public final class TokenManager implements AutoCloseable {
         return new TokenClaims(jti, userId, username, role, iat, exp);
     }
 
-    private byte[] computeHmac(byte[] data) throws TokenException {
+    private String computeHmacSignature(String signingInput) throws TokenException {
         try {
-            Mac mac = Mac.getInstance(HMAC_ALGORITHM);
-            mac.init(new SecretKeySpec(signingKey, HMAC_ALGORITHM));
-            return mac.doFinal(data);
-        } catch (GeneralSecurityException ex) {
+            return HmacUtil.generateHmacBase64Url(signingKey, signingInput);
+        } catch (CryptoException ex) {
+            throw new TokenException(ERR_HMAC_CALC, ex);
+        }
+    }
+
+    private byte[] computeRawHmac(String signingInput) throws TokenException {
+        try {
+            return HmacUtil.sign(signingKey, signingInput.getBytes(StandardCharsets.UTF_8));
+        } catch (CryptoException ex) {
             throw new TokenException(ERR_HMAC_CALC, ex);
         }
     }
@@ -217,14 +231,6 @@ public final class TokenManager implements AutoCloseable {
         }
     }
 
-    private static String jsonStringField(String key, String value) {
-        return JSON_QUOTE + key + JSON_QUOTE + JSON_COLON + JSON_QUOTE + escapeJson(value) + JSON_QUOTE;
-    }
-
-    private static String jsonNumberField(String key, long value) {
-        return JSON_QUOTE + key + JSON_QUOTE + JSON_COLON + value;
-    }
-
     private static String base64UrlEncode(byte[] bytes) {
         return Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
     }
@@ -237,43 +243,36 @@ public final class TokenManager implements AutoCloseable {
         }
     }
 
-    private static Map<String, String> parseFlatJson(String json) throws TokenException {
-        if (isBlank(json) || !json.trim().startsWith(JSON_OPEN) || !json.trim().endsWith(JSON_CLOSE)) {
-            throw new TokenException(ERR_MALFORMED_JSON);
-        }
-        Map<String, String> map = new HashMap<>();
-        Matcher matcher = JSON_FIELD_PATTERN.matcher(json);
-        while (matcher.find()) {
-            String key = matcher.group(GROUP_KEY);
-            String strVal = matcher.group(GROUP_STRING_VAL);
-            String numVal = matcher.group(GROUP_NUMERIC_VAL);
-            map.put(key, strVal != null ? unescapeJson(strVal) : numVal);
-        }
-        return map;
-    }
-
-    private static int parseIntClaim(String val, String name) throws TokenException {
+    private static Map<String, Object> parseJsonSegment(String json) throws TokenException {
         try {
-            return Integer.parseInt(val);
-        } catch (NumberFormatException ex) {
-            throw new TokenException(ERR_INVALID_NUMERIC_CLAIM + name, ex);
+            return MiniJson.parseObject(json);
+        } catch (IllegalArgumentException ex) {
+            throw new TokenException(ERR_MALFORMED_JSON, ex);
         }
     }
 
-    private static long parseLongClaim(String val, String name) throws TokenException {
+    private static String requireStringClaim(Map<String, Object> claims, String key) throws TokenException {
         try {
-            return Long.parseLong(val);
-        } catch (NumberFormatException ex) {
-            throw new TokenException(ERR_INVALID_NUMERIC_CLAIM + name, ex);
+            return MiniJson.requireString(claims, key);
+        } catch (IllegalArgumentException ex) {
+            throw new TokenException(ERR_MISSING_CLAIMS, ex);
         }
     }
 
-    private static String escapeJson(String value) {
-        return value.replace(BACKSLASH, ESCAPED_BACKSLASH).replace(JSON_QUOTE, ESCAPED_QUOTE);
+    private static int requireIntClaim(Map<String, Object> claims, String key) throws TokenException {
+        long val = requireLongClaim(claims, key);
+        if (val < Integer.MIN_VALUE || val > Integer.MAX_VALUE) {
+            throw new TokenException(ERR_MISSING_CLAIMS);
+        }
+        return (int) val;
     }
 
-    private static String unescapeJson(String value) {
-        return value.replace(ESCAPED_QUOTE, JSON_QUOTE).replace(ESCAPED_BACKSLASH, BACKSLASH);
+    private static long requireLongClaim(Map<String, Object> claims, String key) throws TokenException {
+        try {
+            return MiniJson.requireLong(claims, key);
+        } catch (IllegalArgumentException ex) {
+            throw new TokenException(ERR_MISSING_CLAIMS, ex);
+        }
     }
 
     private static boolean isBlank(String value) {

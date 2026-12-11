@@ -8,7 +8,7 @@ import java.sql.Timestamp;
 import securevault.server.domain.TokenId;
 
 /**
- * Gestión de la lista negra {@code revoked_tokens} mediante PreparedStatement.
+ * Repository for the {@code revoked_tokens} blacklist using parameterized {@link PreparedStatement} queries.
  */
 public final class RevokedTokenRepository {
 
@@ -30,7 +30,7 @@ public final class RevokedTokenRepository {
             "INSERT INTO revoked_tokens (jti, user_id, reason, expires_at) VALUES (?, ?, ?, ?) "
             + "ON DUPLICATE KEY UPDATE reason = VALUES(reason)";
 
-    private static final String ERR_INVALID_REVOKE_ARGS = "Parámetros inválidos para revocar token.";
+    private static final String ERR_INVALID_REVOKE_ARGS = "Invalid parameters for revoking token.";
 
     private final DatabaseConnectionFactory dbFactory;
 

@@ -23,8 +23,8 @@ import securevault.proxy.net.M2mForwarderHandler;
 import securevault.proxy.security.IpRateLimiter;
 
 /**
- * Punto de entrada del Proxy / WAF perimetral SecureVault.
- * Soporta TLS 1.2 configurable por variables de entorno y pool de hilos acotado anti-DoS.
+ * Entry point for the SecureVault perimeter Proxy / WAF.
+ * Supports environment-configured TLS 1.2 and a bounded anti-DoS thread pool.
  */
 public class SecureVaultProxy {
 
@@ -41,11 +41,11 @@ public class SecureVaultProxy {
     private static final char WIPE_CHAR = '\0';
     private static final String SHUTDOWN_THREAD_NAME = "proxy-shutdown";
 
-    private static final String LOG_LISTENING = "[Proxy] Escuchando en puerto %d (TLS=%s)%n";
-    private static final String LOG_TLS_DISABLED_WARN = "[Proxy] ADVERTENCIA: TLS deshabilitado (modo prueba local).";
-    private static final String LOG_POOL_SATURATED = "[Proxy] Pool saturado, rechazando conexión.";
-    private static final String LOG_ACCEPT_ERROR = "[Proxy] Error en accept(): ";
-    private static final String ERR_MISSING_TLS_ENV = "Faltan SECUREVAULT_TLS_KEYSTORE_PATH o SECUREVAULT_TLS_KEYSTORE_PASS.";
+    private static final String LOG_LISTENING = "[Proxy] Listening on port %d (TLS=%s)%n";
+    private static final String LOG_TLS_DISABLED_WARN = "[Proxy] WARNING: TLS disabled (local test mode).";
+    private static final String LOG_POOL_SATURATED = "[Proxy] Thread pool saturated, rejecting connection.";
+    private static final String LOG_ACCEPT_ERROR = "[Proxy] Error in accept(): ";
+    private static final String ERR_MISSING_TLS_ENV = "Missing SECUREVAULT_TLS_KEYSTORE_PATH or SECUREVAULT_TLS_KEYSTORE_PASS.";
 
     private final int port;
     private final boolean tlsEnabled;
@@ -150,7 +150,7 @@ public class SecureVaultProxy {
                 serverSocket.close();
             }
         } catch (IOException ignored) {
-            // Ignorar al apagar.
+            // Ignore errors during shutdown.
         }
         if (workerPool != null) {
             workerPool.shutdownNow();
@@ -159,7 +159,7 @@ public class SecureVaultProxy {
             try {
                 ((AutoCloseable) frameHandler).close();
             } catch (Exception ignored) {
-                // Ignorar al apagar.
+                // Ignore errors during shutdown.
             }
         }
     }

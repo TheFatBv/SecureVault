@@ -3,21 +3,19 @@ package securevault.proxy.net;
 import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.net.Socket;
-import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 import java.util.Base64;
-import java.util.LinkedHashMap;
-import java.util.Map;
 import java.util.UUID;
 import securevault.common.crypto.HmacUtil;
 import securevault.common.net.FrameCodec;
 import securevault.common.net.M2mProtocol;
+import securevault.common.net.M2mRequest;
+import securevault.common.net.M2mResponse;
 import securevault.common.security.ReadOnceBytes;
-import securevault.common.util.MiniJson;
 
 /**
- * Reenvía de forma opaca las tramas de clientes hacia SecureVault-Server,
- * firmando cada petición con HmacSHA256 y validando la firma de la respuesta.
+ * Opaquely forwards client frames to SecureVault-Server,
+ * signing each M2M request with HmacSHA256 and verifying the response HMAC.
  */
 public final class M2mForwarderHandler implements FrameHandler, AutoCloseable {
 
@@ -25,14 +23,14 @@ public final class M2mForwarderHandler implements FrameHandler, AutoCloseable {
     private static final int CORE_SO_TIMEOUT_MS = 15_000;
     private static final byte WIPE_BYTE = 0;
 
-    private static final String LOG_CORE_CONNECT_ERR = "[Proxy] Error conectando con Core: ";
-    private static final String LOG_CORE_CLOSED_NO_RESP = "[Proxy] El Core cerró la conexión sin respuesta (posible rechazo M2M).";
-    private static final String ERR_HANDLER_CLOSED = "M2mForwarderHandler cerrado.";
-    private static final String ERR_RESP_TIMESTAMP = "Timestamp de respuesta M2M fuera de ventana.";
-    private static final String ERR_RESP_HMAC = "Firma HMAC inválida en respuesta del Core.";
-    private static final String MSG_CORE_UNAVAILABLE = "Error de comunicación con el servidor central.";
+    private static final String LOG_CORE_CONNECT_ERR = "[Proxy] Error connecting to Core: ";
+    private static final String LOG_CORE_CLOSED_NO_RESP = "[Proxy] Core closed connection without response (possible M2M rejection).";
+    private static final String ERR_HANDLER_CLOSED = "M2mForwarderHandler is closed.";
+    private static final String ERR_RESP_TIMESTAMP = "M2M response timestamp outside allowed skew window.";
+    private static final String ERR_RESP_HMAC = "Invalid HMAC signature in Core response.";
+    private static final String MSG_CORE_UNAVAILABLE = "Communication error with central server.";
 
-    private static final byte[] CORE_UNAVAILABLE_JSON = buildErrorJsonBytes(
+    private static final byte[] CORE_UNAVAILABLE_JSON = M2mProtocol.buildErrorJsonBytes(
             M2mProtocol.CODE_INTERNAL_ERROR,
             MSG_CORE_UNAVAILABLE
     );
@@ -71,18 +69,15 @@ public final class M2mForwarderHandler implements FrameHandler, AutoCloseable {
         String canonicalReq = M2mProtocol.buildRequestCanonical(
                 accessKeyId, timestampMs, nonce, clientIp, clientFrameB64
         );
-        byte[] macBytes = HmacUtil.sign(psk, canonicalReq.getBytes(StandardCharsets.UTF_8));
-        String hmacB64 = Base64.getEncoder().encodeToString(macBytes);
-
-        Map<String, Object> envelope = new LinkedHashMap<>();
-        envelope.put(M2mProtocol.FIELD_ACCESS_KEY_ID, accessKeyId);
-        envelope.put(M2mProtocol.FIELD_PROXY_TIMESTAMP_MS, timestampMs);
-        envelope.put(M2mProtocol.FIELD_PROXY_NONCE, nonce);
-        envelope.put(M2mProtocol.FIELD_CLIENT_IP, clientIp);
-        envelope.put(M2mProtocol.FIELD_CLIENT_FRAME_B64, clientFrameB64);
-        envelope.put(M2mProtocol.FIELD_HMAC, hmacB64);
-
-        byte[] m2mPayload = MiniJson.toJson(envelope).getBytes(StandardCharsets.UTF_8);
+        String hmacB64 = HmacUtil.generateHmacBase64(psk, canonicalReq);
+        M2mRequest m2mRequest = new M2mRequest(
+                accessKeyId,
+                timestampMs,
+                nonce,
+                clientIp,
+                clientFrameB64,
+                hmacB64
+        );
 
         byte[] m2mResponseBytes;
         try (Socket coreSocket = new Socket()) {
@@ -90,7 +85,7 @@ public final class M2mForwarderHandler implements FrameHandler, AutoCloseable {
             coreSocket.setSoTimeout(CORE_SO_TIMEOUT_MS);
             coreSocket.setTcpNoDelay(true);
 
-            FrameCodec.writeFrame(coreSocket.getOutputStream(), m2mPayload, maxM2mFrameBytes);
+            FrameCodec.writeFrame(coreSocket.getOutputStream(), m2mRequest.toUtf8Bytes(), maxM2mFrameBytes);
             m2mResponseBytes = FrameCodec.readFrame(coreSocket.getInputStream(), maxM2mFrameBytes);
         } catch (IOException ex) {
             System.err.println(LOG_CORE_CONNECT_ERR + ex.getMessage());
@@ -102,23 +97,16 @@ public final class M2mForwarderHandler implements FrameHandler, AutoCloseable {
             return CORE_UNAVAILABLE_JSON;
         }
 
-        Map<String, Object> respObj = MiniJson.parseObject(new String(m2mResponseBytes, StandardCharsets.UTF_8));
-        long respTs = MiniJson.requireLong(respObj, M2mProtocol.FIELD_PROXY_TIMESTAMP_MS);
-        String respNonce = MiniJson.requireString(respObj, M2mProtocol.FIELD_PROXY_NONCE);
-        String respFrameB64 = MiniJson.requireString(respObj, M2mProtocol.FIELD_RESPONSE_FRAME_B64);
-        String respHmacB64 = MiniJson.requireString(respObj, M2mProtocol.FIELD_HMAC);
-
-        if (Math.abs(System.currentTimeMillis() - respTs) > M2mProtocol.MAX_CLOCK_SKEW_MS) {
+        M2mResponse m2mResponse = M2mResponse.fromUtf8Bytes(m2mResponseBytes);
+        if (Math.abs(System.currentTimeMillis() - m2mResponse.getProxyTimestampMs()) > M2mProtocol.MAX_CLOCK_SKEW_MS) {
             throw new SecurityException(ERR_RESP_TIMESTAMP);
         }
 
-        String respCanonical = M2mProtocol.buildResponseCanonical(respTs, respNonce, respFrameB64);
-        byte[] actualMac = Base64.getDecoder().decode(respHmacB64);
-        if (!HmacUtil.verify(psk, respCanonical.getBytes(StandardCharsets.UTF_8), actualMac)) {
+        if (!HmacUtil.verifyHmacBase64(psk, m2mResponse.getSigningData(), m2mResponse.getHmac())) {
             throw new SecurityException(ERR_RESP_HMAC);
         }
 
-        return Base64.getDecoder().decode(respFrameB64);
+        return Base64.getDecoder().decode(m2mResponse.getResponseFrameBase64());
     }
 
     @Override
@@ -127,13 +115,5 @@ public final class M2mForwarderHandler implements FrameHandler, AutoCloseable {
             Arrays.fill(psk, WIPE_BYTE);
             closed = true;
         }
-    }
-
-    private static byte[] buildErrorJsonBytes(String code, String message) {
-        Map<String, Object> err = new LinkedHashMap<>();
-        err.put(M2mProtocol.FIELD_STATUS, M2mProtocol.STATUS_ERROR);
-        err.put(M2mProtocol.FIELD_CODE, code);
-        err.put(M2mProtocol.FIELD_MESSAGE, message);
-        return MiniJson.toJson(err).getBytes(StandardCharsets.UTF_8);
     }
 }

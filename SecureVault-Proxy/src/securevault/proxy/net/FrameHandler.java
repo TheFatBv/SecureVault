@@ -1,7 +1,7 @@
 package securevault.proxy.net;
 
 /**
- * Contrato para procesar una trama recibida desde un cliente y devolver la respuesta en bytes.
+ * Contract for processing an incoming client frame and returning response bytes.
  */
 public interface FrameHandler {
 

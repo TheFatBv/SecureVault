@@ -1,7 +1,7 @@
 package securevault.server.net;
 
 /**
- * Contrato de despacho de tramas de cliente ya autenticadas por M2M en el Core.
+ * Dispatch contract for M2M-authenticated client frames in the Core server.
  */
 public interface CoreRequestHandler {
 

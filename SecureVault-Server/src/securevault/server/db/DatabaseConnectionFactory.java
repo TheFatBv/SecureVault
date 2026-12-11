@@ -7,13 +7,13 @@ import java.util.Arrays;
 import securevault.common.security.ReadOnceChars;
 
 /**
- * Fábrica de conexiones JDBC para MySQL usando el usuario de menor privilegio (sv_core_app).
+ * JDBC connection factory for MySQL using the least-privilege database user ({@code sv_core_app}).
  */
 public final class DatabaseConnectionFactory implements AutoCloseable {
 
     private static final int LOGIN_TIMEOUT_SEC = 5;
     private static final char WIPE_CHAR = '\0';
-    private static final String ERR_FACTORY_CLOSED = "DatabaseConnectionFactory ya fue cerrado.";
+    private static final String ERR_FACTORY_CLOSED = "DatabaseConnectionFactory is already closed.";
 
     private final String url;
     private final String user;
@@ -32,7 +32,7 @@ public final class DatabaseConnectionFactory implements AutoCloseable {
         if (closed) {
             throw new IllegalStateException(ERR_FACTORY_CLOSED);
         }
-        // DriverManager exige String; no se almacena como atributo persistente.
+        // DriverManager requires String; never stored as a persistent field.
         return DriverManager.getConnection(url, user, new String(password));
     }
 

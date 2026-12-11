@@ -1,7 +1,7 @@
 package securevault.server.security;
 
 /**
- * Claims inmutables extraídos de un token {@code Header.Payload.Signature} validado.
+ * Immutable claims extracted from a validated {@code Header.Payload.Signature} token.
  */
 public final class TokenClaims {
 

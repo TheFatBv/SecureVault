@@ -5,13 +5,13 @@ import java.util.Objects;
 import java.util.regex.Pattern;
 
 /**
- * Primitiva de Dominio inmutable para identificadores de token (jti en formato UUID).
+ * Immutable Domain Primitive for token identifiers (UUID {@code jti} claims).
  */
 public final class TokenId {
 
     private static final String UUID_REGEX = "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$";
     private static final Pattern UUID_PATTERN = Pattern.compile(UUID_REGEX);
-    private static final String ERR_INVALID = "Token ID (jti) debe ser un UUID válido.";
+    private static final String ERR_INVALID = "Token ID (jti) must be a valid UUID.";
 
     private final String value;
 

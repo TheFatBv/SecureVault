@@ -14,6 +14,8 @@ import java.util.concurrent.Executors;
 import securevault.common.crypto.HmacUtil;
 import securevault.common.net.FrameCodec;
 import securevault.common.net.M2mProtocol;
+import securevault.common.net.M2mRequest;
+import securevault.common.net.M2mResponse;
 import securevault.common.security.ReadOnceBytes;
 import securevault.common.util.MiniJson;
 import securevault.server.domain.BeneficiaryName;
@@ -27,9 +29,13 @@ import securevault.server.domain.Username;
 import securevault.server.net.CoreRequestHandler;
 import securevault.server.security.M2mAuthenticator;
 import securevault.server.security.NonceReplayCache;
+import securevault.server.security.TokenClaims;
+import securevault.server.security.TokenException;
+import securevault.server.security.TokenManager;
 
 /**
- * Pruebas unitarias y de socket para validación M2M, anti-replay, anti-DoS y Primitivas de Dominio.
+ * Unit and socket tests for M2M authentication, anti-replay, anti-DoS,
+ * JWT token validation/tampering rejection, and immutable Domain Primitives.
  */
 public final class CoreM2mAndDomainTest {
 
@@ -47,8 +53,22 @@ public final class CoreM2mAndDomainTest {
     private static final String TEST_ACCESS_KEY = "proxy-node-test";
     private static final String TEST_PSK = "0123456789abcdef0123456789abcdef0123456789abcdef";
     private static final String TEST_CLIENT_IP = "192.168.10.25";
-    private static final String TEST_PAYLOAD = "{\"action\":\"PING\"}";
-    private static final String TEST_CORE_ACK = "{\"status\":\"OK\",\"code\":\"200_OK\"}";
+    private static final String ACTION_PING = "PING";
+    private static final String TEST_PAYLOAD = buildTestPayloadJson();
+    private static final String TEST_CORE_ACK = buildTestCoreAckJson();
+
+    private static final int TEST_USER_ID = 1;
+    private static final long TEST_TOKEN_TTL_SEC = 120L;
+    private static final String TOKEN_DOT_SEPARATOR = ".";
+    private static final String TOKEN_SPLIT_REGEX = "\\.";
+    private static final int INDEX_HEADER = 0;
+    private static final int INDEX_PAYLOAD = 1;
+    private static final int INDEX_SIGNATURE = 2;
+    private static final String CLAIM_ALG = "alg";
+    private static final String CLAIM_TYP = "typ";
+    private static final String ALG_NONE = "none";
+    private static final String TYP_JWT = "JWT";
+    private static final String ALG_NONE_HEADER_JSON = buildAlgNoneHeaderJson();
 
     private static final String VALID_USER = "operator1";
     private static final String INVALID_USER = "admin';--";
@@ -61,26 +81,31 @@ public final class CoreM2mAndDomainTest {
     private static final String INVALID_AMOUNT_DEC = "10.123";
     private static final String VALID_BENEFICIARY = "ACME Financial S.A. de C.V.";
     private static final String INVALID_BENEFICIARY = "<script>alert(1)</script>";
-    private static final String VALID_DESC = "Pago de factura de proveedor autorizado.";
+    private static final String VALID_DESC = "Authorized vendor invoice payment.";
     private static final String INVALID_DESC_SHORT = "abc";
-    private static final String INVALID_DESC_LT = "Pago <script>";
+    private static final String INVALID_DESC_LT = "Payment <script>";
     private static final String VALID_JTI = "550e8400-e29b-41d4-a716-446655440000";
     private static final String INVALID_JTI = "not-a-uuid";
 
-    private static final String PASS_DOMAIN = "[PASS] Primitivas de Dominio inmutables.";
-    private static final String PASS_JSON = "[PASS] MiniJson parseo, escape y límite anti-DoS.";
-    private static final String PASS_M2M_VALID = "[PASS] M2M válido Proxy -> Core aceptado y respuesta firmada verificada.";
-    private static final String PASS_M2M_BAD_HMAC = "[PASS] Trama con HMAC alterado rechazada (socket cerrado).";
-    private static final String PASS_M2M_REPLAY = "[PASS] Trama repetida (replay proxyNonce) rechazada.";
-    private static final String PASS_M2M_OVERSIZE = "[PASS] Trama M2M sobredimensionada rechazada sin asignar buffer.";
-    private static final String ERR_EXPECTED_EXCEPTION = "Se esperaba excepción de validación.";
-    private static final String ERR_TEST_FAILED = "Fallo en verificación: ";
+    private static final String PASS_DOMAIN = "[PASS] Immutable Domain Primitives.";
+    private static final String PASS_JSON = "[PASS] MiniJson parsing, escaping, and anti-DoS depth limit.";
+    private static final String PASS_TOKEN = "[PASS] TokenManager generation, validation, and tampering rejection.";
+    private static final String PASS_M2M_VALID = "[PASS] Valid M2M Proxy -> Core accepted and signed response verified.";
+    private static final String PASS_M2M_BAD_HMAC = "[PASS] Tampered HMAC frame rejected (socket closed).";
+    private static final String PASS_M2M_REPLAY = "[PASS] Replayed frame (proxyNonce) rejected.";
+    private static final String PASS_M2M_OVERSIZE = "[PASS] Oversized M2M frame rejected without buffer allocation.";
+
+    private static final String ERR_EXPECTED_EXCEPTION = "Expected validation exception was not thrown.";
+    private static final String ERR_TEST_FAILED = "Verification failed: ";
     private static final String ERR_NOT_EQUAL_SEP = " != ";
-    private static final String ERR_NULL_M2M_RESP = "Respuesta nula en M2M válido";
-    private static final String ERR_INVALID_RESP_HMAC = "HMAC respuesta inválido";
-    private static final String ERR_EXPECTED_REPLAY_REJECT = "Se esperaba rechazo en replay";
-    private static final String ERR_EXPECTED_HMAC_REJECT = "Se esperaba rechazo en HMAC alterado";
-    private static final String ERR_EXPECTED_OVERSIZE_REJECT = "Se esperaba rechazo en trama > 24MiB";
+    private static final String ERR_NULL_M2M_RESP = "Null response on valid M2M request.";
+    private static final String ERR_INVALID_RESP_HMAC = "Invalid M2M response HMAC.";
+    private static final String ERR_EXPECTED_REPLAY_REJECT = "Expected replay request to be rejected.";
+    private static final String ERR_EXPECTED_HMAC_REJECT = "Expected tampered HMAC request to be rejected.";
+    private static final String ERR_EXPECTED_OVERSIZE_REJECT = "Expected oversized >24MiB frame to be rejected.";
+    private static final String ERR_TOKEN_INVALID = "Generated token failed validation.";
+    private static final String ERR_TOKEN_TAMPER_ACCEPTED = "Tampered token should have been rejected.";
+    private static final String ERR_ALG_NONE_ACCEPTED = "alg=none token should have been rejected.";
 
     private CoreM2mAndDomainTest() {
     }
@@ -88,7 +113,28 @@ public final class CoreM2mAndDomainTest {
     public static void main(String[] args) throws Exception {
         testDomainPrimitives();
         testMiniJson();
+        testTokenManager();
         testCoreM2mSecurity();
+    }
+
+    private static String buildTestPayloadJson() {
+        Map<String, Object> map = new LinkedHashMap<>();
+        map.put(M2mProtocol.FIELD_ACTION, ACTION_PING);
+        return MiniJson.toJson(map);
+    }
+
+    private static String buildTestCoreAckJson() {
+        Map<String, Object> map = new LinkedHashMap<>();
+        map.put(M2mProtocol.FIELD_STATUS, M2mProtocol.STATUS_OK);
+        map.put(M2mProtocol.FIELD_CODE, M2mProtocol.CODE_OK);
+        return MiniJson.toJson(map);
+    }
+
+    private static String buildAlgNoneHeaderJson() {
+        Map<String, Object> map = new LinkedHashMap<>();
+        map.put(CLAIM_ALG, ALG_NONE);
+        map.put(CLAIM_TYP, TYP_JWT);
+        return MiniJson.toJson(map);
     }
 
     private static void testDomainPrimitives() {
@@ -131,6 +177,44 @@ public final class CoreM2mAndDomainTest {
         System.out.println(PASS_JSON);
     }
 
+    private static void testTokenManager() throws Exception {
+        byte[] keyBytes = TEST_PSK.getBytes(StandardCharsets.UTF_8);
+        try (TokenManager tokenManager = new TokenManager(new ReadOnceBytes(keyBytes))) {
+            String token = tokenManager.generateToken(TEST_USER_ID, VALID_USER, RoleName.OPERATOR, TEST_TOKEN_TTL_SEC);
+            if (!tokenManager.validateToken(token)) {
+                throw new AssertionError(ERR_TOKEN_INVALID);
+            }
+
+            TokenClaims claims = tokenManager.verifyAndParse(token);
+            assertEquals(VALID_USER, claims.getUsername());
+            assertEquals(RoleName.OPERATOR, claims.getRole());
+
+            String[] parts = token.split(TOKEN_SPLIT_REGEX);
+            String decodedPayload = new String(Base64.getUrlDecoder().decode(parts[INDEX_PAYLOAD]), StandardCharsets.UTF_8);
+            String tamperedPayload = decodedPayload.replace(RoleName.OPERATOR, RoleName.AUDITOR);
+            String tamperedPayloadB64 = Base64.getUrlEncoder().withoutPadding()
+                    .encodeToString(tamperedPayload.getBytes(StandardCharsets.UTF_8));
+            String tamperedToken = parts[INDEX_HEADER] + TOKEN_DOT_SEPARATOR
+                    + tamperedPayloadB64 + TOKEN_DOT_SEPARATOR + parts[INDEX_SIGNATURE];
+
+            if (tokenManager.validateToken(tamperedToken)) {
+                throw new AssertionError(ERR_TOKEN_TAMPER_ACCEPTED);
+            }
+
+            String algNoneHeaderB64 = Base64.getUrlEncoder().withoutPadding()
+                    .encodeToString(ALG_NONE_HEADER_JSON.getBytes(StandardCharsets.UTF_8));
+            String algNoneToken = algNoneHeaderB64 + TOKEN_DOT_SEPARATOR
+                    + parts[INDEX_PAYLOAD] + TOKEN_DOT_SEPARATOR + parts[INDEX_SIGNATURE];
+            try {
+                tokenManager.verifyAndParse(algNoneToken);
+                throw new AssertionError(ERR_ALG_NONE_ACCEPTED);
+            } catch (TokenException expected) {
+                // Expected rejection of alg=none tampering.
+            }
+        }
+        System.out.println(PASS_TOKEN);
+    }
+
     private static void testCoreM2mSecurity() throws Exception {
         int port = findFreePort();
         byte[] pskBytes = TEST_PSK.getBytes(StandardCharsets.UTF_8);
@@ -143,7 +227,7 @@ public final class CoreM2mAndDomainTest {
             try {
                 server.start();
             } catch (IOException ignored) {
-                // Cierre esperado al finalizar pruebas.
+                // Expected shutdown at end of tests.
             }
         });
         Thread.sleep(STARTUP_WAIT_MS);
@@ -157,13 +241,8 @@ public final class CoreM2mAndDomainTest {
                 if (respBytes == null) {
                     throw new AssertionError(ERR_TEST_FAILED + ERR_NULL_M2M_RESP);
                 }
-                Map<String, Object> respMap = MiniJson.parseObject(new String(respBytes, StandardCharsets.UTF_8));
-                long ts = MiniJson.requireLong(respMap, M2mProtocol.FIELD_PROXY_TIMESTAMP_MS);
-                String nonce = MiniJson.requireString(respMap, M2mProtocol.FIELD_PROXY_NONCE);
-                String frameB64 = MiniJson.requireString(respMap, M2mProtocol.FIELD_RESPONSE_FRAME_B64);
-                String hmacB64 = MiniJson.requireString(respMap, M2mProtocol.FIELD_HMAC);
-                String canonical = M2mProtocol.buildResponseCanonical(ts, nonce, frameB64);
-                if (!HmacUtil.verify(pskBytes, canonical.getBytes(StandardCharsets.UTF_8), Base64.getDecoder().decode(hmacB64))) {
+                M2mResponse resp = M2mResponse.fromUtf8Bytes(respBytes);
+                if (!HmacUtil.verifyHmacBase64(pskBytes, resp.getSigningData(), resp.getHmac())) {
                     throw new AssertionError(ERR_TEST_FAILED + ERR_INVALID_RESP_HMAC);
                 }
             }
@@ -177,7 +256,7 @@ public final class CoreM2mAndDomainTest {
                     throw new AssertionError(ERR_TEST_FAILED + ERR_EXPECTED_REPLAY_REJECT);
                 }
             } catch (IOException expectedClosed) {
-                // Cierre abrupto también es rechazo válido.
+                // Abrupt socket close is also a valid rejection.
             }
             System.out.println(PASS_M2M_REPLAY);
 
@@ -190,7 +269,7 @@ public final class CoreM2mAndDomainTest {
                     throw new AssertionError(ERR_TEST_FAILED + ERR_EXPECTED_HMAC_REJECT);
                 }
             } catch (IOException expectedClosed) {
-                // Cierre abrupto esperado.
+                // Expected abrupt close.
             }
             System.out.println(PASS_M2M_BAD_HMAC);
 
@@ -204,7 +283,7 @@ public final class CoreM2mAndDomainTest {
                     throw new AssertionError(ERR_TEST_FAILED + ERR_EXPECTED_OVERSIZE_REJECT);
                 }
             } catch (IOException expectedClosed) {
-                // Cierre esperado.
+                // Expected close.
             }
             System.out.println(PASS_M2M_OVERSIZE);
         } finally {
@@ -217,26 +296,25 @@ public final class CoreM2mAndDomainTest {
         long ts = System.currentTimeMillis();
         String clientB64 = Base64.getEncoder().encodeToString(TEST_PAYLOAD.getBytes(StandardCharsets.UTF_8));
         String canonical = M2mProtocol.buildRequestCanonical(TEST_ACCESS_KEY, ts, nonce, TEST_CLIENT_IP, clientB64);
-        String hmacB64 = Base64.getEncoder().encodeToString(HmacUtil.sign(pskBytes, canonical.getBytes(StandardCharsets.UTF_8)));
-
-        Map<String, Object> env = new LinkedHashMap<>();
-        env.put(M2mProtocol.FIELD_ACCESS_KEY_ID, TEST_ACCESS_KEY);
-        env.put(M2mProtocol.FIELD_PROXY_TIMESTAMP_MS, ts);
-        env.put(M2mProtocol.FIELD_PROXY_NONCE, nonce);
-        env.put(M2mProtocol.FIELD_CLIENT_IP, TEST_CLIENT_IP);
-        env.put(M2mProtocol.FIELD_CLIENT_FRAME_B64, clientB64);
-        env.put(M2mProtocol.FIELD_HMAC, hmacB64);
-        return MiniJson.toJson(env).getBytes(StandardCharsets.UTF_8);
+        String hmacB64 = HmacUtil.generateHmacBase64(pskBytes, canonical);
+        return new M2mRequest(TEST_ACCESS_KEY, ts, nonce, TEST_CLIENT_IP, clientB64, hmacB64).toUtf8Bytes();
     }
 
     private static byte[] tamperHmac(byte[] validM2m) {
-        Map<String, Object> obj = MiniJson.parseObject(new String(validM2m, StandardCharsets.UTF_8));
-        String origHmac = MiniJson.requireString(obj, M2mProtocol.FIELD_HMAC);
+        M2mRequest orig = M2mRequest.fromUtf8Bytes(validM2m);
+        String origHmac = orig.getHmac();
         char flipped = origHmac.charAt(CHAR_BIT_FLIP_INDEX) == REPLACEMENT_CHAR_A
                 ? REPLACEMENT_CHAR_B
                 : REPLACEMENT_CHAR_A;
-        obj.put(M2mProtocol.FIELD_HMAC, flipped + origHmac.substring(SUBSTRING_NEXT_INDEX));
-        return MiniJson.toJson(obj).getBytes(StandardCharsets.UTF_8);
+        M2mRequest tampered = new M2mRequest(
+                orig.getAccessKeyId(),
+                orig.getProxyTimestampMs(),
+                orig.getProxyNonce(),
+                orig.getClientIp(),
+                orig.getClientFrameBase64(),
+                flipped + origHmac.substring(SUBSTRING_NEXT_INDEX)
+        );
+        return tampered.toUtf8Bytes();
     }
 
     private static int findFreePort() throws IOException {

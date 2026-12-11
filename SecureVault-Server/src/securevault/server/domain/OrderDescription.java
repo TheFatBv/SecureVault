@@ -4,7 +4,7 @@ import java.util.Objects;
 import java.util.regex.Pattern;
 
 /**
- * Primitiva de Dominio inmutable para descripciones de órdenes financieras.
+ * Immutable Domain Primitive for financial order descriptions.
  */
 public final class OrderDescription {
 
@@ -15,7 +15,7 @@ public final class OrderDescription {
     private static final String FORBIDDEN_LT = "<";
     private static final String FORBIDDEN_GT = ">";
     private static final String ERR_INVALID =
-            "Descripción inválida (5-500 caracteres, sin caracteres de control ni '<'/'>').";
+            "Invalid description (5-500 characters, no control characters or '<'/'>').";
 
     private final String value;
 

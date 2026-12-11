@@ -26,7 +26,7 @@ import securevault.server.security.M2mAuthenticator;
 import securevault.server.security.NonceReplayCache;
 
 /**
- * Punto de entrada de SecureVault-Server (Core).
+ * Entry point for SecureVault-Server (Core).
  */
 public class SecureVaultServer {
 
@@ -37,17 +37,17 @@ public class SecureVaultServer {
     private static final int QUEUE_CAPACITY = 128;
 
     private static final String SHUTDOWN_THREAD_NAME = "core-shutdown";
-    private static final String LOG_JDBC_READY = "[Core] JDBC conectado. Roles cargados=%d%n";
-    private static final String LOG_LISTENING = "[Core] Escuchando internamente en %s:%d%n";
-    private static final String LOG_POOL_SATURATED = "[Core] Pool saturado, cerrando conexión.";
-    private static final String LOG_ACCEPT_ERROR = "[Core] Error en accept(): ";
+    private static final String LOG_JDBC_READY = "[Core] JDBC connected. Loaded roles=%d%n";
+    private static final String LOG_LISTENING = "[Core] Listening internally on %s:%d%n";
+    private static final String LOG_POOL_SATURATED = "[Core] Thread pool saturated, closing connection.";
+    private static final String LOG_ACCEPT_ERROR = "[Core] Error in accept(): ";
 
     private static final String SEED_OPERATOR_USERNAME = "operator1";
     private static final String ZERO_UUID = "00000000-0000-0000-0000-000000000000";
     private static final String KEY_CLIENT_IP = "clientIp";
     private static final String KEY_RECEIVED_BYTES = "receivedBytes";
     private static final String KEY_DB_READY = "dbReady";
-    private static final String MSG_CORE_READY = "Canal M2M y Core operativos";
+    private static final String MSG_CORE_READY = "M2M channel and Core operational";
 
     private final String bindHost;
     private final int port;
@@ -119,7 +119,7 @@ public class SecureVaultServer {
                 serverSocket.close();
             }
         } catch (IOException ignored) {
-            // Ignorar al apagar.
+            // Ignore errors during shutdown.
         }
         if (workerPool != null) {
             workerPool.shutdownNow();

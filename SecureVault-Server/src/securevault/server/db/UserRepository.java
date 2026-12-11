@@ -10,8 +10,8 @@ import securevault.server.domain.RoleName;
 import securevault.server.domain.Username;
 
 /**
- * Consultas parametrizadas sobre {@code users}, {@code roles} y {@code user_credentials}.
- * Respeta el menor privilegio de sv_core_app (SELECT en users/roles; SELECT/UPDATE en user_credentials).
+ * Parameterized queries over {@code users}, {@code roles}, and {@code user_credentials}.
+ * Respects least privilege for {@code sv_core_app} (SELECT on users/roles; SELECT/UPDATE on user_credentials).
  */
 public final class UserRepository {
 

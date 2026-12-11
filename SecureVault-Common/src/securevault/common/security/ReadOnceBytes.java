@@ -3,14 +3,14 @@ package securevault.common.security;
 import java.util.Arrays;
 
 /**
- * Contenedor Read-Once para secretos binarios (llaves AES, llaves privadas, PSK) en {@code byte[]}.
- * Garantiza lectura única y limpieza inmediata en memoria con {@code (byte) 0}.
+ * Read-Once container for binary secrets (AES keys, private keys, PSKs) in {@code byte[]}.
+ * Enforces single-read semantics and immediate memory wiping with {@code (byte) 0}.
  */
 public final class ReadOnceBytes implements AutoCloseable {
 
     private static final byte WIPE_BYTE = 0;
-    private static final String ERR_NULL_SECRET = "El arreglo secreto no puede ser nulo.";
-    private static final String ERR_ALREADY_CONSUMED = "El secreto binario Read-Once ya fue consumido o limpiado.";
+    private static final String ERR_NULL_SECRET = "Secret byte array cannot be null.";
+    private static final String ERR_ALREADY_CONSUMED = "Read-Once binary secret has already been consumed or wiped.";
 
     private byte[] data;
     private boolean consumed;
@@ -24,8 +24,8 @@ public final class ReadOnceBytes implements AutoCloseable {
     }
 
     /**
-     * Devuelve una copia del arreglo binario y limpia el buffer interno.
-     * El llamador debe limpiar el arreglo devuelto con {@link Arrays#fill(byte[], byte)}.
+     * Returns a copy of the binary secret and wipes the internal buffer.
+     * The caller must wipe the returned array using {@link Arrays#fill(byte[], byte)}.
      */
     public synchronized byte[] consume() {
         ensureAvailable();

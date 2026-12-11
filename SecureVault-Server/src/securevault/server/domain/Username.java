@@ -4,13 +4,13 @@ import java.util.Objects;
 import java.util.regex.Pattern;
 
 /**
- * Primitiva de Dominio inmutable para nombres de usuario válidos.
+ * Immutable Domain Primitive for valid usernames.
  */
 public final class Username {
 
     private static final String REGEX = "^[a-zA-Z0-9._-]{3,50}$";
     private static final Pattern PATTERN = Pattern.compile(REGEX);
-    private static final String ERR_INVALID = "Username inválido (3-50 caracteres alfanuméricos, '.', '_' o '-').";
+    private static final String ERR_INVALID = "Invalid username (3-50 alphanumeric characters, '.', '_', or '-').";
 
     private final String value;
 
