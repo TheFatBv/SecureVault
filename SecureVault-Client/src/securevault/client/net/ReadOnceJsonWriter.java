@@ -101,6 +101,56 @@ public final class ReadOnceJsonWriter {
         }
     }
 
+    /**
+     * Serializes an inner payload whose {@code data} section is a pre-serialized JSON object
+     * (e.g. {@code ORDER_CREATE} with nested attachments array), while still keeping
+     * {@code tokenChars} out of {@link String} heap objects.
+     */
+    public static byte[] serializeStructuredInnerPayload(
+            String action,
+            char[] tokenChars,
+            long timestampMs,
+            String nonce,
+            String rawDataJson) {
+        WipeableByteArrayOutputStream out = new WipeableByteArrayOutputStream(INITIAL_BUFFER_BYTES);
+        try {
+            out.write('{');
+            writeFieldName(out, M2mProtocol.FIELD_ACTION);
+            writeEscapedString(out, action);
+
+            out.write(',');
+            writeFieldName(out, ClientProtocol.FIELD_TOKEN);
+            if (tokenChars == null || tokenChars.length == 0) {
+                writeAscii(out, "null");
+            } else {
+                writeEscapedChars(out, tokenChars);
+            }
+
+            out.write(',');
+            writeFieldName(out, M2mProtocol.FIELD_TIMESTAMP_MS);
+            writeAscii(out, Long.toString(timestampMs));
+
+            out.write(',');
+            writeFieldName(out, ClientProtocol.FIELD_NONCE);
+            writeEscapedString(out, nonce);
+
+            out.write(',');
+            writeFieldName(out, M2mProtocol.FIELD_DATA);
+            byte[] dataUtf8 = (rawDataJson == null || rawDataJson.trim().isEmpty() ? "{}" : rawDataJson)
+                    .getBytes(StandardCharsets.UTF_8);
+            try {
+                out.write(dataUtf8, 0, dataUtf8.length);
+            } finally {
+                Arrays.fill(dataUtf8, WIPE_BYTE);
+            }
+
+            out.write('}');
+            return out.toByteArray();
+        } finally {
+            out.wipe();
+        }
+    }
+
     private static void writeFieldName(ByteArrayOutputStream out, String name) {
         writeEscapedString(out, name);
         out.write(':');

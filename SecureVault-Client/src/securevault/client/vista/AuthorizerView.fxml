@@ -1,0 +1,139 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<?import javafx.geometry.Insets?>
+<?import javafx.scene.control.Button?>
+<?import javafx.scene.control.Label?>
+<?import javafx.scene.control.ListView?>
+<?import javafx.scene.control.PasswordField?>
+<?import javafx.scene.control.ScrollPane?>
+<?import javafx.scene.control.Separator?>
+<?import javafx.scene.control.SplitPane?>
+<?import javafx.scene.control.TableColumn?>
+<?import javafx.scene.control.TableView?>
+<?import javafx.scene.control.TextArea?>
+<?import javafx.scene.control.TextField?>
+<?import javafx.scene.layout.BorderPane?>
+<?import javafx.scene.layout.HBox?>
+<?import javafx.scene.layout.Region?>
+<?import javafx.scene.layout.VBox?>
+
+<BorderPane prefHeight="740.0" prefWidth="1060.0"
+            style="-fx-background-color: #f4f6f9;"
+            xmlns="http://javafx.com/javafx/8"
+            xmlns:fx="http://javafx.com/fxml/1"
+            fx:controller="securevault.client.controlador.AuthorizerController">
+
+    <top>
+        <HBox alignment="CENTER_LEFT" spacing="12.0"
+              style="-fx-background-color: #1b2a49; -fx-padding: 14 20 14 20;">
+            <children>
+                <Label text="SecureVault — Panel de Autorizador / Supervisor"
+                       style="-fx-text-fill: white; -fx-font-size: 16px; -fx-font-weight: bold;" />
+                <Region HBox.hgrow="ALWAYS" />
+                <Label fx:id="lblSession" text="Usuario: authorizer1 | Rol: AUTHORIZER"
+                       style="-fx-text-fill: #d0dcf0; -fx-font-size: 12px;" />
+                <Button fx:id="btnRefresh" text="Actualizar Pendientes" onAction="#handleRefresh"
+                        style="-fx-background-color: #2e86c1; -fx-text-fill: white; -fx-font-weight: bold;" />
+                <Button fx:id="btnLogout" text="Cerrar Sesión" onAction="#handleLogout"
+                        style="-fx-background-color: #c0392b; -fx-text-fill: white; -fx-font-weight: bold;" />
+            </children>
+        </HBox>
+    </top>
+
+    <center>
+        <SplitPane dividerPositions="0.43">
+            <items>
+                <VBox spacing="10.0">
+                    <padding>
+                        <Insets top="14.0" right="12.0" bottom="14.0" left="14.0" />
+                    </padding>
+                    <children>
+                        <Label text="Órdenes Pendientes de Dictamen"
+                               style="-fx-font-size: 14px; -fx-font-weight: bold; -fx-text-fill: #1b2a49;" />
+                        <TableView fx:id="tblPendingOrders" VBox.vgrow="ALWAYS">
+                            <columns>
+                                <TableColumn fx:id="colOrderId" text="ID" prefWidth="50.0" />
+                                <TableColumn fx:id="colFolio" text="Folio" prefWidth="135.0" />
+                                <TableColumn fx:id="colAmount" text="Monto" prefWidth="95.0" />
+                                <TableColumn fx:id="colBeneficiary" text="Beneficiario" prefWidth="130.0" />
+                            </columns>
+                        </TableView>
+                    </children>
+                </VBox>
+
+                <ScrollPane fitToWidth="true" style="-fx-background-color: transparent;">
+                    <content>
+                        <VBox spacing="10.0">
+                            <padding>
+                                <Insets top="14.0" right="18.0" bottom="16.0" left="14.0" />
+                            </padding>
+                            <children>
+                                <Label text="1. Verificación de Integridad y Firma del Solicitante"
+                                       style="-fx-font-size: 14px; -fx-font-weight: bold; -fx-text-fill: #1b2a49;" />
+
+                                <Label fx:id="lblSignatureBadge"
+                                       text="Selecciona una orden pendiente para verificar su firma SHA256withRSA."
+                                       wrapText="true" maxWidth="Infinity"
+                                       style="-fx-padding: 8 12 8 12; -fx-background-color: #e5e8e8; -fx-font-weight: bold;" />
+
+                                <Label fx:id="lblOrderSummary" text="Folio: — | Solicitante: — | Monto: —"
+                                       wrapText="true" style="-fx-font-weight: bold;" />
+                                <Label fx:id="lblBeneficiary" text="Beneficiario: —" wrapText="true" />
+                                <TextArea fx:id="txtOrderDescription" editable="false" prefRowCount="2" wrapText="true"
+                                          promptText="Descripción descifrada de la orden" />
+                                <Label text="Documentos de respaldo (SHA-256 verificados):" style="-fx-font-size: 12px;" />
+                                <ListView fx:id="listDetailFiles" prefHeight="68.0" />
+
+                                <Separator />
+
+                                <Label text="2. Dictamen con Step-Up MFA (Teclado Virtual) y Firma Digital"
+                                       style="-fx-font-size: 14px; -fx-font-weight: bold; -fx-text-fill: #1b2a49;" />
+
+                                <TextField fx:id="txtComment"
+                                           promptText="Comentario del dictamen (opcional, máx. 300 caracteres)" />
+
+                                <HBox spacing="8.0" alignment="CENTER_LEFT">
+                                    <children>
+                                        <TextField fx:id="txtKeyFile" editable="false" HBox.hgrow="ALWAYS"
+                                                   promptText="Llave privada local del Autorizador (.p12 / .pfx / .der)" />
+                                        <Button text="Buscar Llave..." onAction="#handleSelectKeyFile" />
+                                    </children>
+                                </HBox>
+
+                                <PasswordField fx:id="pwdKeystore"
+                                               promptText="Contraseña del almacén .p12 (se limpia con Arrays.fill al firmar)" />
+
+                                <HBox spacing="10.0" alignment="CENTER_LEFT">
+                                    <children>
+                                        <Button fx:id="btnRequestOtp" text="Solicitar Código OTP (Step-Up MFA)"
+                                                onAction="#handleRequestStepUpOtp"
+                                                style="-fx-background-color: #1f618d; -fx-text-fill: white; -fx-font-weight: bold;" />
+                                        <Label fx:id="lblMfaHint" text="Ingresa el código OTP de 6 dígitos en el teclado virtual:"
+                                               style="-fx-font-size: 11px; -fx-text-fill: #566573;" />
+                                    </children>
+                                </HBox>
+
+                                <VBox fx:id="boxVirtualKeypad" alignment="CENTER"
+                                      style="-fx-background-color: #ffffff; -fx-border-color: #d5d8dc; -fx-padding: 6;" />
+
+                                <HBox spacing="12.0" alignment="CENTER_RIGHT">
+                                    <children>
+                                        <Button fx:id="btnReject" text="Rechazar Orden (No Repudio)"
+                                                onAction="#handleRejectOrder"
+                                                style="-fx-background-color: #c0392b; -fx-text-fill: white; -fx-font-weight: bold; -fx-padding: 8 14 8 14;" />
+                                        <Button fx:id="btnApprove" text="Autorizar Orden (No Repudio)"
+                                                onAction="#handleApproveOrder"
+                                                style="-fx-background-color: #1e8449; -fx-text-fill: white; -fx-font-weight: bold; -fx-padding: 8 14 8 14;" />
+                                    </children>
+                                </HBox>
+
+                                <Label fx:id="lblStatus" text="Listo." wrapText="true"
+                                       style="-fx-font-size: 12px; -fx-text-fill: #2c3e50;" />
+                            </children>
+                        </VBox>
+                    </content>
+                </ScrollPane>
+            </items>
+        </SplitPane>
+    </center>
+</BorderPane>
