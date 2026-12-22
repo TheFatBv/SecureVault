@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<?import javafx.geometry.Insets?>
+<?import javafx.scene.control.Button?>
+<?import javafx.scene.control.Label?>
+<?import javafx.scene.control.PasswordField?>
+<?import javafx.scene.control.ProgressIndicator?>
+<?import javafx.scene.control.TextField?>
+<?import javafx.scene.layout.HBox?>
+<?import javafx.scene.layout.VBox?>
+
+<VBox alignment="CENTER" spacing="14.0"
+      xmlns="http://javafx.com/javafx/8"
+      xmlns:fx="http://javafx.com/fxml/1"
+      fx:controller="securevault.client.controlador.LoginController">
+    <padding>
+        <Insets top="24.0" right="24.0" bottom="24.0" left="24.0" />
+    </padding>
+    <children>
+        <Label style="-fx-font-size: 18px; -fx-font-weight: bold;"
+               text="SecureVault — Acceso Seguro" />
+
+        <VBox fx:id="stepCredentialsBox" spacing="10.0">
+            <children>
+                <Label text="Usuario:" />
+                <TextField fx:id="usernameField" promptText="Usuario (ej. operator1)" />
+                <Label text="Contraseña:" />
+                <PasswordField fx:id="passwordField" promptText="Contraseña" />
+                <Button fx:id="loginButton" defaultButton="true" maxWidth="Infinity"
+                        onAction="#handleSubmitCredentials" text="Iniciar Sesión" />
+            </children>
+        </VBox>
+
+        <VBox fx:id="stepMfaBox" alignment="CENTER" managed="false" spacing="10.0" visible="false">
+            <children>
+                <Label fx:id="mfaInfoLabel" />
+                <fx:include fx:id="keypadView" source="VirtualKeypad.fxml" />
+                <HBox alignment="CENTER" spacing="10.0">
+                    <children>
+                        <Button fx:id="cancelMfaButton" onAction="#handleCancelMfa" text="Cancelar" />
+                        <Button fx:id="verifyMfaButton" disable="true"
+                                onAction="#handleSubmitMfa" text="Verificar MFA" />
+                    </children>
+                </HBox>
+            </children>
+        </VBox>
+
+        <ProgressIndicator fx:id="progress" maxHeight="24.0" maxWidth="24.0" visible="false" />
+        <Label fx:id="statusLabel" wrapText="true" />
+    </children>
+</VBox>

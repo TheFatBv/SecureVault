@@ -7,6 +7,7 @@ import java.nio.file.Paths;
 import java.security.PublicKey;
 import java.util.Arrays;
 import java.util.Base64;
+import java.util.Locale;
 import securevault.common.crypto.CryptoException;
 import securevault.common.crypto.RsaCryptoUtil;
 import securevault.common.net.FrameCodec;
@@ -70,7 +71,7 @@ public final class ClientConfig {
     public static ClientConfig fromEnv() throws IOException, CryptoException {
         String host = orDefault(System.getenv(ENV_PROXY_HOST), DEFAULT_PROXY_HOST);
         int port = parseIntRange(System.getenv(ENV_PROXY_PORT), DEFAULT_PROXY_PORT, MIN_PORT, MAX_PORT);
-        boolean tlsEnabled = Boolean.parseBoolean(System.getenv(ENV_TLS_ENABLED));
+        boolean tlsEnabled = parseTlsEnabled(System.getenv(ENV_TLS_ENABLED));
         int soTimeout = parseIntRange(
                 System.getenv(ENV_SO_TIMEOUT_MS), DEFAULT_SO_TIMEOUT_MS, MIN_TIMEOUT_MS, MAX_TIMEOUT_MS);
 
@@ -82,7 +83,7 @@ public final class ClientConfig {
         if (tlsEnabled) {
             String tsPath = System.getenv(ENV_TLS_TRUSTSTORE_PATH);
             String rawTsPass = System.getenv(ENV_TLS_TRUSTSTORE_PASS);
-            if (isBlank(tsPath) || rawTsPass == null) {
+            if (isBlank(tsPath) || rawTsPass == null || rawTsPass.isEmpty()) {
                 throw new IllegalStateException(ERR_MISSING_TLS_TRUSTSTORE);
             }
             char[] passChars = rawTsPass.toCharArray();
@@ -137,6 +138,21 @@ public final class ClientConfig {
             throw new IllegalArgumentException("Value out of range [" + min + "," + max + "]: " + parsed);
         }
         return parsed;
+    }
+
+    private static boolean parseTlsEnabled(String raw) {
+        if (isBlank(raw)) {
+            return true;
+        }
+        String normalized = raw.trim().toLowerCase(Locale.ROOT);
+        if ("true".equals(normalized)) {
+            return true;
+        }
+        if ("false".equals(normalized)) {
+            return false;
+        }
+        throw new IllegalArgumentException(
+                "Invalid boolean for " + ENV_TLS_ENABLED + ": expected true or false.");
     }
 
     private static boolean isBlank(String s) {

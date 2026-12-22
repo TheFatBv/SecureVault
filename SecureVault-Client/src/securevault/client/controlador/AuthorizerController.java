@@ -1,6 +1,7 @@
 package securevault.client.controlador;
 
 import java.io.File;
+import java.io.IOException;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
@@ -15,7 +16,9 @@ import javafx.collections.ObservableList;
 import javafx.concurrent.Task;
 import javafx.event.ActionEvent;
 import javafx.fxml.FXML;
+import javafx.fxml.FXMLLoader;
 import javafx.fxml.Initializable;
+import javafx.scene.Parent;
 import javafx.scene.control.Button;
 import javafx.scene.control.Label;
 import javafx.scene.control.ListView;
@@ -30,7 +33,6 @@ import javafx.stage.Window;
 import securevault.client.net.AuthorizerOrderGateway;
 import securevault.client.net.ClientResponse;
 import securevault.client.security.LocalPrivateKeySigner;
-import securevault.client.ui.VirtualKeypadPane;
 import securevault.common.crypto.OrderCanonicalUtil;
 import securevault.common.net.OrderDecisionRequest;
 import securevault.common.net.OrderProtocol;
@@ -39,13 +41,14 @@ import securevault.common.security.ReadOnceChars;
 /**
  * JavaFX FXML controller for the Authorizer / Supervisor view.
  * Loads pending orders, verifies the requester's {@code SHA256withRSA} signature,
- * collects Step-Up MFA via the anti-keylogger {@link VirtualKeypadPane}, signs the
+ * collects Step-Up MFA via the anti-keylogger {@link VirtualKeypadController}, signs the
  * decision locally (wiping key material with {@code Arrays.fill}), and sends {@code ORDER_DECIDE}.
  */
 public class AuthorizerController implements Initializable {
 
     private static final int OTP_DIGITS = 6;
     private static final char WIPE_CHAR = '\0';
+    private static final String VIRTUAL_KEYPAD_FXML = "/securevault/client/vista/VirtualKeypad.fxml";
     private static final String EXT_P12 = ".p12";
     private static final String EXT_PFX = ".pfx";
 
@@ -105,11 +108,12 @@ public class AuthorizerController implements Initializable {
     private final ObservableList<PendingOrderRow> pendingRows = FXCollections.observableArrayList();
     private final ObservableList<String> detailFiles = FXCollections.observableArrayList();
 
-    private VirtualKeypadPane virtualKeypad;
+    private VirtualKeypadController virtualKeypad;
     private AuthorizerOrderGateway gateway;
     private Runnable onLogoutAction;
     private File selectedKeyFile;
     private SelectedOrderDetail currentDetail;
+    private String activeStepUpChallengeId;
 
     @Override
     public void initialize(URL url, ResourceBundle rb) {
@@ -120,8 +124,15 @@ public class AuthorizerController implements Initializable {
         tblPendingOrders.setItems(pendingRows);
         listDetailFiles.setItems(detailFiles);
 
-        this.virtualKeypad = new VirtualKeypadPane(OTP_DIGITS, OTP_DIGITS, this::updateDecisionButtons);
-        boxVirtualKeypad.getChildren().setAll(virtualKeypad);
+        try {
+            FXMLLoader loader = new FXMLLoader(AuthorizerController.class.getResource(VIRTUAL_KEYPAD_FXML));
+            Parent keypadNode = loader.load();
+            this.virtualKeypad = loader.getController();
+            this.virtualKeypad.configure(OTP_DIGITS, OTP_DIGITS, this::updateDecisionButtons);
+            boxVirtualKeypad.getChildren().setAll(keypadNode);
+        } catch (IOException ex) {
+            setStatus("Error cargando teclado virtual FXML: " + ex.getMessage(), STYLE_ERR);
+        }
 
         tblPendingOrders.getSelectionModel().selectedItemProperty().addListener((obs, oldVal, newVal) -> {
             if (newVal != null) {
@@ -179,7 +190,11 @@ public class AuthorizerController implements Initializable {
             setBusy(false);
             ClientResponse resp = task.getValue();
             if (resp != null && resp.isSuccess()) {
-                virtualKeypad.resetAndShuffle();
+                Object rawChallenge = resp.getData().get(OrderProtocol.FIELD_MFA_CHALLENGE_ID);
+                this.activeStepUpChallengeId = rawChallenge instanceof String ? ((String) rawChallenge).trim() : null;
+                if (virtualKeypad != null) {
+                    virtualKeypad.resetAndShuffle();
+                }
                 setStatus("Código OTP emitido por el Core (revisa consola/correo). Ingrésalo en el teclado virtual.",
                         STYLE_OK);
             } else {
@@ -206,8 +221,11 @@ public class AuthorizerController implements Initializable {
     @FXML
     private void handleLogout(ActionEvent event) {
         pwdKeystore.clear();
-        virtualKeypad.clearDigits();
+        if (virtualKeypad != null) {
+            virtualKeypad.clearDigits();
+        }
         selectedKeyFile = null;
+        activeStepUpChallengeId = null;
         if (onLogoutAction != null) {
             onLogoutAction.run();
         }
@@ -337,7 +355,7 @@ public class AuthorizerController implements Initializable {
             setStatus("Selecciona tu archivo local de llave privada para firmar el dictamen.", STYLE_ERR);
             return;
         }
-        if (!virtualKeypad.isReadyToSubmit()) {
+        if (virtualKeypad == null || !virtualKeypad.isReadyToSubmit()) {
             setStatus("Ingresa el código OTP de 6 dígitos en el teclado virtual.", STYLE_ERR);
             return;
         }
@@ -353,6 +371,7 @@ public class AuthorizerController implements Initializable {
         final SelectedOrderDetail target = currentDetail;
         final String comment = txtComment.getText() == null ? "" : txtComment.getText().trim();
         final File keyFileSnapshot = selectedKeyFile;
+        final String challengeIdSnapshot = activeStepUpChallengeId;
 
         setBusy(true);
         setStatus("Firmando dictamen con SHA256withRSA (No Repudio) y enviando al Core...", STYLE_INFO);
@@ -360,9 +379,7 @@ public class AuthorizerController implements Initializable {
         Task<ClientResponse> task = new Task<ClientResponse>() {
             @Override
             protected ClientResponse call() throws Exception {
-                char[] otpChars = otpContainer.consume();
                 try {
-                    String otpStr = new String(otpChars);
                     String decisionNonce = UUID.randomUUID().toString();
                     long decisionTimestampMs = System.currentTimeMillis();
                     String canonicalDecision = OrderCanonicalUtil.buildOrderDecisionCanonical(
@@ -380,20 +397,26 @@ public class AuthorizerController implements Initializable {
                             canonicalDecision.getBytes(StandardCharsets.UTF_8)
                     );
                     OrderDecisionRequest req = new OrderDecisionRequest(
-                            target.orderId, decisionCode, comment, otpStr, sigBase64
+                            target.orderId, decisionCode, comment, null, sigBase64, challengeIdSnapshot
                     );
-                    return gateway.decideOrder(decisionNonce, decisionTimestampMs, req);
+                    return gateway.decideOrder(decisionNonce, decisionTimestampMs, req, otpContainer);
                 } finally {
-                    Arrays.fill(otpChars, WIPE_CHAR);
+                    otpContainer.close();
+                    if (keystorePass != null) {
+                        keystorePass.close();
+                    }
                 }
             }
         };
 
         task.setOnSucceeded(ev -> {
             setBusy(false);
-            virtualKeypad.resetAndShuffle();
+            if (virtualKeypad != null) {
+                virtualKeypad.resetAndShuffle();
+            }
             ClientResponse resp = task.getValue();
             if (resp != null && resp.isSuccess()) {
+                activeStepUpChallengeId = null;
                 txtComment.clear();
                 setStatus("Dictamen registrado con No Repudio: " + decisionCode
                         + " (Folio " + target.folio + ")", STYLE_OK);
@@ -401,6 +424,9 @@ public class AuthorizerController implements Initializable {
             } else {
                 String code = resp == null ? OrderProtocol.CODE_INTERNAL_ERROR : resp.getCode();
                 String msg = resp == null ? "Sin respuesta" : resp.getMessage();
+                if (OrderProtocol.CODE_UNAUTHORIZED.equals(code)) {
+                    activeStepUpChallengeId = null;
+                }
                 setStatus("Rechazado [" + code + "]: " + msg, STYLE_ERR);
             }
         });
@@ -410,7 +436,9 @@ public class AuthorizerController implements Initializable {
             if (keystorePass != null) {
                 keystorePass.close();
             }
-            virtualKeypad.resetAndShuffle();
+            if (virtualKeypad != null) {
+                virtualKeypad.resetAndShuffle();
+            }
             setStatus("Error al firmar/enviar dictamen: " + task.getException().getMessage(), STYLE_ERR);
         });
         startDaemon(task, "sv-decide-order");

@@ -11,7 +11,9 @@ import javafx.scene.layout.StackPane;
 import javafx.stage.Stage;
 import securevault.client.config.ClientConfig;
 import securevault.client.controlador.AuditorController;
+import securevault.client.controlador.AuthenticatedShellController;
 import securevault.client.controlador.AuthorizerController;
+import securevault.client.controlador.LoginController;
 import securevault.client.controlador.OperatorOrderController;
 import securevault.client.net.AuditGateway;
 import securevault.client.net.AuthorizerOrderGateway;
@@ -19,8 +21,6 @@ import securevault.client.net.HybridOrderSubmissionGateway;
 import securevault.client.net.HybridTransportClient;
 import securevault.client.security.AuthService;
 import securevault.client.security.ClientSession;
-import securevault.client.ui.AuthenticatedShellView;
-import securevault.client.ui.LoginView;
 
 /**
  * JavaFX entry point for SecureVault-Client.
@@ -34,6 +34,8 @@ public class SecureVaultClient extends Application {
     private static final String APP_TITLE_AUTHORIZER = "SecureVault Client — Autorizador / Supervisor";
     private static final String APP_TITLE_AUDITOR = "SecureVault Client — Oficial de Seguridad / Auditor";
 
+    private static final String LOGIN_FXML = "/securevault/client/vista/LoginView.fxml";
+    private static final String SHELL_FXML = "/securevault/client/vista/AuthenticatedShellView.fxml";
     private static final String OPERATOR_FXML = "/securevault/client/vista/OperatorOrderView.fxml";
     private static final String AUTHORIZER_FXML = "/securevault/client/vista/AuthorizerView.fxml";
     private static final String AUDITOR_FXML = "/securevault/client/vista/AuditorView.fxml";
@@ -76,11 +78,20 @@ public class SecureVaultClient extends Application {
     }
 
     private void showLogin() {
-        LoginView loginView = new LoginView(authService, session -> {
-            this.activeSession = session;
-            routeAuthenticatedSession(session);
-        });
-        root.getChildren().setAll(loginView);
+        try {
+            FXMLLoader loader = new FXMLLoader(SecureVaultClient.class.getResource(LOGIN_FXML));
+            Parent loginView = loader.load();
+            LoginController ctrl = loader.getController();
+            ctrl.configure(authService, session -> {
+                this.activeSession = session;
+                routeAuthenticatedSession(session);
+            });
+            root.getChildren().setAll(loginView);
+        } catch (IOException ex) {
+            Label err = new Label("Error cargando vista de acceso: " + ex.getMessage());
+            err.setWrapText(true);
+            root.getChildren().setAll(err);
+        }
         if (primaryStage != null) {
             primaryStage.setTitle(APP_TITLE_LOGIN);
             primaryStage.setWidth(LOGIN_WIDTH);
@@ -134,10 +145,20 @@ public class SecureVaultClient extends Application {
             return;
         }
 
-        root.getChildren().setAll(new AuthenticatedShellView(authService, session, () -> {
-            this.activeSession = null;
-            showLogin();
-        }));
+        try {
+            FXMLLoader loader = new FXMLLoader(SecureVaultClient.class.getResource(SHELL_FXML));
+            Parent shellView = loader.load();
+            AuthenticatedShellController ctrl = loader.getController();
+            ctrl.configure(authService, session, () -> {
+                this.activeSession = null;
+                showLogin();
+            });
+            root.getChildren().setAll(shellView);
+        } catch (IOException ex) {
+            Label err = new Label("Error cargando vista de sesión: " + ex.getMessage());
+            err.setWrapText(true);
+            root.getChildren().setAll(err);
+        }
     }
 
     private void mountView(Parent view, String title, int width, int height) {

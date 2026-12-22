@@ -1,0 +1,72 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<?import javafx.geometry.Insets?>
+<?import javafx.scene.control.Button?>
+<?import javafx.scene.layout.GridPane?>
+<?import javafx.scene.layout.HBox?>
+<?import javafx.scene.layout.VBox?>
+
+<VBox alignment="CENTER" spacing="12.0"
+      xmlns="http://javafx.com/javafx/8"
+      xmlns:fx="http://javafx.com/fxml/1"
+      fx:controller="securevault.client.controlador.VirtualKeypadController">
+    <padding>
+        <Insets top="10.0" right="10.0" bottom="10.0" left="10.0" />
+    </padding>
+    <children>
+        <HBox fx:id="indicatorBox" alignment="CENTER" spacing="10.0" />
+        <GridPane alignment="CENTER" hgap="8.0" vgap="8.0">
+            <children>
+                <Button fx:id="btnDigit0" focusTraversable="false" onAction="#handleDigitAction"
+                        prefHeight="42.0" prefWidth="74.0"
+                        style="-fx-font-size: 15px; -fx-font-weight: bold;"
+                        GridPane.columnIndex="0" GridPane.rowIndex="0" />
+                <Button fx:id="btnDigit1" focusTraversable="false" onAction="#handleDigitAction"
+                        prefHeight="42.0" prefWidth="74.0"
+                        style="-fx-font-size: 15px; -fx-font-weight: bold;"
+                        GridPane.columnIndex="1" GridPane.rowIndex="0" />
+                <Button fx:id="btnDigit2" focusTraversable="false" onAction="#handleDigitAction"
+                        prefHeight="42.0" prefWidth="74.0"
+                        style="-fx-font-size: 15px; -fx-font-weight: bold;"
+                        GridPane.columnIndex="2" GridPane.rowIndex="0" />
+
+                <Button fx:id="btnDigit3" focusTraversable="false" onAction="#handleDigitAction"
+                        prefHeight="42.0" prefWidth="74.0"
+                        style="-fx-font-size: 15px; -fx-font-weight: bold;"
+                        GridPane.columnIndex="0" GridPane.rowIndex="1" />
+                <Button fx:id="btnDigit4" focusTraversable="false" onAction="#handleDigitAction"
+                        prefHeight="42.0" prefWidth="74.0"
+                        style="-fx-font-size: 15px; -fx-font-weight: bold;"
+                        GridPane.columnIndex="1" GridPane.rowIndex="1" />
+                <Button fx:id="btnDigit5" focusTraversable="false" onAction="#handleDigitAction"
+                        prefHeight="42.0" prefWidth="74.0"
+                        style="-fx-font-size: 15px; -fx-font-weight: bold;"
+                        GridPane.columnIndex="2" GridPane.rowIndex="1" />
+
+                <Button fx:id="btnDigit6" focusTraversable="false" onAction="#handleDigitAction"
+                        prefHeight="42.0" prefWidth="74.0"
+                        style="-fx-font-size: 15px; -fx-font-weight: bold;"
+                        GridPane.columnIndex="0" GridPane.rowIndex="2" />
+                <Button fx:id="btnDigit7" focusTraversable="false" onAction="#handleDigitAction"
+                        prefHeight="42.0" prefWidth="74.0"
+                        style="-fx-font-size: 15px; -fx-font-weight: bold;"
+                        GridPane.columnIndex="1" GridPane.rowIndex="2" />
+                <Button fx:id="btnDigit8" focusTraversable="false" onAction="#handleDigitAction"
+                        prefHeight="42.0" prefWidth="74.0"
+                        style="-fx-font-size: 15px; -fx-font-weight: bold;"
+                        GridPane.columnIndex="2" GridPane.rowIndex="2" />
+
+                <Button fx:id="btnClear" focusTraversable="false" onAction="#handleClear"
+                        prefHeight="42.0" prefWidth="74.0" text="Limpiar"
+                        GridPane.columnIndex="0" GridPane.rowIndex="3" />
+                <Button fx:id="btnDigit9" focusTraversable="false" onAction="#handleDigitAction"
+                        prefHeight="42.0" prefWidth="74.0"
+                        style="-fx-font-size: 15px; -fx-font-weight: bold;"
+                        GridPane.columnIndex="1" GridPane.rowIndex="3" />
+                <Button fx:id="btnBackspace" focusTraversable="false" onAction="#handleBackspace"
+                        prefHeight="42.0" prefWidth="74.0" text="Borrar"
+                        GridPane.columnIndex="2" GridPane.rowIndex="3" />
+            </children>
+        </GridPane>
+    </children>
+</VBox>

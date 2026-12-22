@@ -1,102 +1,108 @@
-package securevault.client.ui;
+package securevault.client.controlador;
 
+import java.net.URL;
 import java.security.SecureRandom;
-import javafx.geometry.Insets;
-import javafx.geometry.Pos;
+import java.util.ResourceBundle;
+import javafx.event.ActionEvent;
+import javafx.fxml.FXML;
+import javafx.fxml.Initializable;
 import javafx.scene.control.Button;
-import javafx.scene.layout.GridPane;
 import javafx.scene.layout.HBox;
-import javafx.scene.layout.VBox;
 import javafx.scene.paint.Color;
 import javafx.scene.shape.Circle;
 import securevault.client.security.SecurePinBuffer;
 import securevault.common.security.ReadOnceChars;
 
 /**
- * Anti-keylogger on-screen Virtual Keypad for 6..8 digit MFA PIN/OTP input.
- * Digits are randomized (shuffled) on reset and stored strictly in {@link SecurePinBuffer}.
+ * FXML controller for the anti-keylogger on-screen Virtual Keypad (6..8 digit MFA PIN/OTP).
+ * Digits are shuffled via Fisher-Yates using {@link SecureRandom} and held strictly in
+ * {@link SecurePinBuffer} (never concatenated into {@link String}).
  */
-public final class VirtualKeypadPane extends VBox {
+public class VirtualKeypadController implements Initializable {
 
     public static final int DEFAULT_MIN_DIGITS = 6;
     public static final int DEFAULT_MAX_DIGITS = 8;
 
     private static final int DIGIT_COUNT = 10;
     private static final double DOT_RADIUS = 7.0;
-    private static final double BUTTON_WIDTH = 74.0;
-    private static final double BUTTON_HEIGHT = 42.0;
+    private static final String COLOR_FILLED = "#1B4F72";
+    private static final String COLOR_MIN_STROKE = "#5D6D7E";
+    private static final String COLOR_OPT_STROKE = "#BDC3C7";
     private static final SecureRandom SECURE_RANDOM = new SecureRandom();
 
-    private final SecurePinBuffer pinBuffer;
-    private final Circle[] indicators;
-    private final Button[] digitButtons = new Button[DIGIT_COUNT];
-    private final Runnable onLengthChanged;
+    @FXML
+    private HBox indicatorBox;
+    @FXML
+    private Button btnDigit0;
+    @FXML
+    private Button btnDigit1;
+    @FXML
+    private Button btnDigit2;
+    @FXML
+    private Button btnDigit3;
+    @FXML
+    private Button btnDigit4;
+    @FXML
+    private Button btnDigit5;
+    @FXML
+    private Button btnDigit6;
+    @FXML
+    private Button btnDigit7;
+    @FXML
+    private Button btnDigit8;
+    @FXML
+    private Button btnDigit9;
 
-    public VirtualKeypadPane(Runnable onLengthChanged) {
-        this(DEFAULT_MIN_DIGITS, DEFAULT_MAX_DIGITS, onLengthChanged);
+    private Button[] digitButtons;
+    private SecurePinBuffer pinBuffer;
+    private Circle[] indicators;
+    private Runnable onLengthChanged;
+
+    @Override
+    public void initialize(URL url, ResourceBundle rb) {
+        this.digitButtons = new Button[]{
+            btnDigit0, btnDigit1, btnDigit2, btnDigit3, btnDigit4,
+            btnDigit5, btnDigit6, btnDigit7, btnDigit8, btnDigit9
+        };
+        configure(DEFAULT_MIN_DIGITS, DEFAULT_MAX_DIGITS, null);
     }
 
-    public VirtualKeypadPane(int minDigits, int maxDigits, Runnable onLengthChanged) {
+    public void configure(int minDigits, int maxDigits, Runnable onLengthChanged) {
         this.pinBuffer = new SecurePinBuffer(minDigits, maxDigits);
         this.indicators = new Circle[maxDigits];
         this.onLengthChanged = onLengthChanged;
-
-        setSpacing(12);
-        setAlignment(Pos.CENTER);
-        setPadding(new Insets(10));
-
-        HBox indicatorBox = new HBox(10);
-        indicatorBox.setAlignment(Pos.CENTER);
+        indicatorBox.getChildren().clear();
         for (int i = 0; i < maxDigits; i++) {
             Circle dot = new Circle(DOT_RADIUS);
             indicators[i] = dot;
             indicatorBox.getChildren().add(dot);
         }
-
-        GridPane grid = new GridPane();
-        grid.setHgap(8);
-        grid.setVgap(8);
-        grid.setAlignment(Pos.CENTER);
-
-        for (int i = 0; i < 9; i++) {
-            Button btn = createDigitButton();
-            digitButtons[i] = btn;
-            grid.add(btn, i % 3, i / 3);
-        }
-
-        Button clearBtn = new Button("Limpiar");
-        clearBtn.setPrefSize(BUTTON_WIDTH, BUTTON_HEIGHT);
-        clearBtn.setFocusTraversable(false);
-        clearBtn.setOnAction(e -> clearDigits());
-
-        Button lastDigitBtn = createDigitButton();
-        digitButtons[9] = lastDigitBtn;
-
-        Button backBtn = new Button("Borrar");
-        backBtn.setPrefSize(BUTTON_WIDTH, BUTTON_HEIGHT);
-        backBtn.setFocusTraversable(false);
-        backBtn.setOnAction(e -> backspace());
-
-        grid.add(clearBtn, 0, 3);
-        grid.add(lastDigitBtn, 1, 3);
-        grid.add(backBtn, 2, 3);
-
-        getChildren().addAll(indicatorBox, grid);
         resetAndShuffle();
     }
 
-    private Button createDigitButton() {
-        Button btn = new Button();
-        btn.setPrefSize(BUTTON_WIDTH, BUTTON_HEIGHT);
-        btn.setFocusTraversable(false);
-        btn.setStyle("-fx-font-size: 15px; -fx-font-weight: bold;");
-        btn.setOnAction(e -> {
-            Object ud = btn.getUserData();
+    public void setOnLengthChanged(Runnable onLengthChanged) {
+        this.onLengthChanged = onLengthChanged;
+    }
+
+    @FXML
+    private void handleDigitAction(ActionEvent event) {
+        Object source = event.getSource();
+        if (source instanceof Button) {
+            Object ud = ((Button) source).getUserData();
             if (ud instanceof Character) {
                 appendDigit(((Character) ud).charValue());
             }
-        });
-        return btn;
+        }
+    }
+
+    @FXML
+    private void handleClear(ActionEvent event) {
+        clearDigits();
+    }
+
+    @FXML
+    private void handleBackspace(ActionEvent event) {
+        backspace();
     }
 
     public void resetAndShuffle() {
@@ -120,11 +126,11 @@ public final class VirtualKeypadPane extends VBox {
     }
 
     public boolean isReadyToSubmit() {
-        return pinBuffer.isReady();
+        return pinBuffer != null && pinBuffer.isReady();
     }
 
     public int getCurrentLength() {
-        return pinBuffer.getLength();
+        return pinBuffer == null ? 0 : pinBuffer.getLength();
     }
 
     public ReadOnceChars consumeAsReadOnceChars() {
@@ -151,11 +157,11 @@ public final class VirtualKeypadPane extends VBox {
         int maxDigits = pinBuffer.getMaxDigits();
         for (int i = 0; i < maxDigits; i++) {
             if (i < currentLength) {
-                indicators[i].setFill(Color.web("#1B4F72"));
-                indicators[i].setStroke(Color.web("#1B4F72"));
+                indicators[i].setFill(Color.web(COLOR_FILLED));
+                indicators[i].setStroke(Color.web(COLOR_FILLED));
             } else {
                 indicators[i].setFill(Color.TRANSPARENT);
-                indicators[i].setStroke(i < minDigits ? Color.web("#5D6D7E") : Color.web("#BDC3C7"));
+                indicators[i].setStroke(Color.web(i < minDigits ? COLOR_MIN_STROKE : COLOR_OPT_STROKE));
             }
         }
         if (onLengthChanged != null) {

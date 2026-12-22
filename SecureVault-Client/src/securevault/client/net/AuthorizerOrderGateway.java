@@ -9,6 +9,7 @@ import securevault.client.security.ClientSession;
 import securevault.common.net.AuditProtocol;
 import securevault.common.net.OrderDecisionRequest;
 import securevault.common.net.OrderProtocol;
+import securevault.common.security.ReadOnceChars;
 
 /**
  * Encrypted hybrid gateway for Authorizer operations:
@@ -54,6 +55,26 @@ public final class AuthorizerOrderGateway {
             OrderDecisionRequest request) throws Exception {
         return sendWithSession(OrderProtocol.ACTION_ORDER_DECIDE,
                 decisionTimestampMs, decisionNonce, request.toMap());
+    }
+
+    public ClientResponse decideOrder(
+            String decisionNonce,
+            long decisionTimestampMs,
+            OrderDecisionRequest request,
+            ReadOnceChars otpContainer) throws Exception {
+        char[] tokenChars = session.copyTokenChars();
+        try {
+            return transport.sendStructuredWithSecrets(
+                    OrderProtocol.ACTION_ORDER_DECIDE,
+                    tokenChars,
+                    decisionTimestampMs,
+                    decisionNonce,
+                    request.toMapWithoutOtp(),
+                    Collections.singletonMap(OrderProtocol.FIELD_OTP_CODE, otpContainer)
+            );
+        } finally {
+            Arrays.fill(tokenChars, WIPE_CHAR);
+        }
     }
 
     private ClientResponse sendWithSession(
