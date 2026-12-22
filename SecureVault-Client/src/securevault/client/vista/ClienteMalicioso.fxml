@@ -1,0 +1,80 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<?import javafx.geometry.Insets?>
+<?import javafx.scene.control.Button?>
+<?import javafx.scene.control.ComboBox?>
+<?import javafx.scene.control.Label?>
+<?import javafx.scene.control.TextArea?>
+<?import javafx.scene.control.TextField?>
+<?import javafx.scene.layout.AnchorPane?>
+<?import javafx.scene.layout.HBox?>
+<?import javafx.scene.layout.VBox?>
+<?import javafx.scene.text.Font?>
+
+<AnchorPane id="AnchorPane" prefHeight="540.0" prefWidth="680.0"
+            xmlns="http://javafx.com/javafx/8"
+            xmlns:fx="http://javafx.com/fxml/1"
+            fx:controller="securevault.client.controlador.ClienteMaliciosoController">
+    <children>
+        <VBox layoutX="24.0" layoutY="14.0" prefHeight="510.0" prefWidth="632.0" spacing="10.0"
+              AnchorPane.bottomAnchor="16.0" AnchorPane.leftAnchor="24.0"
+              AnchorPane.rightAnchor="24.0" AnchorPane.topAnchor="14.0">
+            <padding>
+                <Insets left="20.0" right="20.0" />
+            </padding>
+            <children>
+                <Label text="Escenario de pentesting controlado (Prueba 3 — Días 7 y 8):">
+                    <font>
+                        <Font name="System Bold" size="14.0" />
+                    </font>
+                </Label>
+                <ComboBox fx:id="cbEscenario" maxWidth="Infinity" />
+
+                <HBox spacing="10.0">
+                    <children>
+                        <VBox spacing="4.0" HBox.hgrow="ALWAYS">
+                            <children>
+                                <Label text="Host destino (Proxy o Core en 3D):" />
+                                <TextField fx:id="tf_targetHost" promptText="127.0.0.1" />
+                            </children>
+                        </VBox>
+                        <VBox prefWidth="150.0" spacing="4.0">
+                            <children>
+                                <Label text="Puerto destino:" />
+                                <TextField fx:id="tf_targetPort" promptText="8443 / 9090" />
+                            </children>
+                        </VBox>
+                    </children>
+                </HBox>
+
+                <Label text="Ingresa el token obtenido (requerido para 3A, 3B, 3C y 3E):" />
+                <TextField fx:id="tf_ingresarToken" prefHeight="36.0"
+                           promptText="Pega aquí un token Header.Payload.Signature vigente (sin valores hardcodeados)" />
+
+                <Label text="Firma Base64 opcional para 3C (si se deja vacío, se firma y altera 1 bit con llave local):" />
+                <TextField fx:id="tf_firmaOpcional" prefHeight="32.0"
+                           promptText="Opcional: firma SHA256withRSA en Base64 para voltear 1 bit" />
+
+                <Button fx:id="btnEjecutar" mnemonicParsing="false" onAction="#btn_realizarAtaque"
+                        style="-fx-background-color: #F92673;"
+                        text="Presiona para realizar el ataque" textFill="WHITE">
+                    <VBox.margin>
+                        <Insets top="8.0" />
+                    </VBox.margin>
+                    <font>
+                        <Font name="System Bold" size="15.0" />
+                    </font>
+                </Button>
+
+                <Label text="Resultados del ataque:">
+                    <VBox.margin>
+                        <Insets top="6.0" />
+                    </VBox.margin>
+                </Label>
+                <TextArea fx:id="ta_resultadoAtaque" editable="false" prefHeight="200.0" wrapText="true"
+                          promptText="Aquí aparecerá la evidencia de rechazo del servidor (401 / 403 / 409 / cierre M2M)."
+                          VBox.vgrow="ALWAYS" />
+            </children>
+        </VBox>
+    </children>
+</AnchorPane>
