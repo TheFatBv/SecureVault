@@ -12,6 +12,10 @@ public interface UserAuthStore {
 
     Optional<UserRepository.UserAuthRecord> findByUsername(Username username) throws SQLException;
 
+    default Optional<UserRepository.UserAuthRecord> findById(int userId) throws SQLException {
+        return Optional.empty();
+    }
+
     void recordSuccessfulLogin(int userId) throws SQLException;
 
     void lockUserUntil(int userId, Timestamp lockedUntil) throws SQLException;

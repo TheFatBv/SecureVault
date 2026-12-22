@@ -38,6 +38,7 @@ dist/
 *.jks
 *.key
 *.pem
+sql/local_*.sql
 
 # Otros IDEs y SO
 .vscode/

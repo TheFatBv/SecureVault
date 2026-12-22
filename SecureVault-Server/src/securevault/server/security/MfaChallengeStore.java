@@ -7,7 +7,6 @@ import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.security.SecureRandom;
 import java.util.Arrays;
-import java.util.Iterator;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
@@ -33,6 +32,7 @@ public final class MfaChallengeStore {
     private final long ttlMs;
     private final int maxAttempts;
     private final ConcurrentHashMap<String, ChallengeEntry> challenges = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<Integer, Object> userLocks = new ConcurrentHashMap<>();
 
     public MfaChallengeStore() {
         this(DEFAULT_TTL_MS, DEFAULT_MAX_ATTEMPTS);
@@ -52,18 +52,25 @@ public final class MfaChallengeStore {
             evictExpired(now);
         }
 
-        char[] otpChars = generateNumericOtp(OTP_DIGITS);
-        byte[] salt = new byte[SALT_BYTES];
-        SECURE_RANDOM.nextBytes(salt);
-        byte[] otpHash = hashOtp(salt, otpChars);
+        // Atomically invalidate previous unconsumed challenges for this user and register the new one.
+        String challengeId;
+        ReadOnceChars otpContainer;
+        synchronized (userLock(userId)) {
+            invalidateUserChallenges(userId);
 
-        String challengeId = UUID.randomUUID().toString();
-        long expiresAtMs = now + ttlMs;
-        challenges.put(challengeId, new ChallengeEntry(
-                userId, username, role, salt, otpHash, expiresAtMs, maxAttempts));
+            char[] otpChars = generateNumericOtp(OTP_DIGITS);
+            byte[] salt = new byte[SALT_BYTES];
+            SECURE_RANDOM.nextBytes(salt);
+            byte[] otpHash = hashOtp(salt, otpChars);
 
-        ReadOnceChars otpContainer = new ReadOnceChars(otpChars);
-        Arrays.fill(otpChars, WIPE_CHAR);
+            challengeId = UUID.randomUUID().toString();
+            long expiresAtMs = now + ttlMs;
+            challenges.put(challengeId, new ChallengeEntry(
+                    userId, username, role, salt, otpHash, expiresAtMs, maxAttempts));
+
+            otpContainer = new ReadOnceChars(otpChars);
+            Arrays.fill(otpChars, WIPE_CHAR);
+        }
         return new IssuedChallenge(challengeId, email, otpContainer, ttlMs / 1000L);
     }
 
@@ -75,16 +82,17 @@ public final class MfaChallengeStore {
             return VerificationResult.rejected();
         }
 
+        String key = challengeId.trim();
         char[] candidate = otpContainer.consume();
         try {
-            ChallengeEntry entry = challenges.get(challengeId.trim());
+            ChallengeEntry entry = challenges.get(key);
             if (entry == null) {
                 return VerificationResult.rejected();
             }
             synchronized (entry) {
                 if (entry.consumed || System.currentTimeMillis() > entry.expiresAtMs) {
-                    challenges.remove(challengeId.trim(), entry);
-                    return VerificationResult.rejected();
+                    challenges.remove(key, entry);
+                    return VerificationResult.rejected(entry.userId);
                 }
 
                 byte[] candidateHash = hashOtp(entry.salt, candidate);
@@ -93,16 +101,16 @@ public final class MfaChallengeStore {
 
                 if (matches) {
                     entry.consumed = true;
-                    challenges.remove(challengeId.trim(), entry);
+                    challenges.remove(key, entry);
                     return VerificationResult.accepted(entry.userId, entry.username, entry.role);
                 }
 
                 entry.remainingAttempts--;
                 if (entry.remainingAttempts <= 0) {
                     entry.consumed = true;
-                    challenges.remove(challengeId.trim(), entry);
+                    challenges.remove(key, entry);
                 }
-                return VerificationResult.rejected();
+                return VerificationResult.rejected(entry.userId);
             }
         } finally {
             Arrays.fill(candidate, WIPE_CHAR);
@@ -111,6 +119,53 @@ public final class MfaChallengeStore {
 
     public long getTtlSeconds() {
         return ttlMs / 1000L;
+    }
+
+    /**
+     * Verifies and consumes an active one-time Step-Up MFA OTP issued for {@code userId},
+     * optionally enforcing exact correlation with {@code challengeId}.
+     */
+    public boolean verifyAndConsumeForUser(int userId, String challengeId, ReadOnceChars otpContainer) {
+        if (userId < 1 || otpContainer == null) {
+            if (otpContainer != null) {
+                otpContainer.close();
+            }
+            return false;
+        }
+        if (challengeId == null || challengeId.trim().isEmpty()) {
+            return verifyAndConsumeForUser(userId, otpContainer);
+        }
+        String key = challengeId.trim();
+        char[] candidate = otpContainer.consume();
+        try {
+            ChallengeEntry entry = challenges.get(key);
+            if (entry == null || entry.userId != userId) {
+                return false;
+            }
+            synchronized (entry) {
+                if (entry.consumed || System.currentTimeMillis() > entry.expiresAtMs) {
+                    challenges.remove(key, entry);
+                    return false;
+                }
+                byte[] candidateHash = hashOtp(entry.salt, candidate);
+                boolean matches = MessageDigest.isEqual(entry.otpHash, candidateHash);
+                Arrays.fill(candidateHash, WIPE_BYTE);
+
+                if (matches) {
+                    entry.consumed = true;
+                    challenges.remove(key, entry);
+                    return true;
+                }
+                entry.remainingAttempts--;
+                if (entry.remainingAttempts <= 0) {
+                    entry.consumed = true;
+                    challenges.remove(key, entry);
+                }
+                return false;
+            }
+        } finally {
+            Arrays.fill(candidate, WIPE_CHAR);
+        }
     }
 
     /**
@@ -188,12 +243,30 @@ public final class MfaChallengeStore {
         }
     }
 
+    private Object userLock(int userId) {
+        return userLocks.computeIfAbsent(userId, k -> new Object());
+    }
+
+    private void invalidateUserChallenges(int userId) {
+        for (Map.Entry<String, ChallengeEntry> mapEntry : challenges.entrySet()) {
+            ChallengeEntry entry = mapEntry.getValue();
+            if (entry.userId != userId) {
+                continue;
+            }
+            synchronized (entry) {
+                if (entry.userId == userId) {
+                    entry.consumed = true;
+                    challenges.remove(mapEntry.getKey(), entry);
+                }
+            }
+        }
+    }
+
     private void evictExpired(long now) {
-        Iterator<Map.Entry<String, ChallengeEntry>> it = challenges.entrySet().iterator();
-        while (it.hasNext()) {
-            ChallengeEntry entry = it.next().getValue();
+        for (Map.Entry<String, ChallengeEntry> mapEntry : challenges.entrySet()) {
+            ChallengeEntry entry = mapEntry.getValue();
             if (entry.consumed || now > entry.expiresAtMs) {
-                it.remove();
+                challenges.remove(mapEntry.getKey(), entry);
             }
         }
     }
@@ -206,7 +279,7 @@ public final class MfaChallengeStore {
         final byte[] otpHash;
         final long expiresAtMs;
         int remainingAttempts;
-        boolean consumed;
+        volatile boolean consumed;
 
         ChallengeEntry(
                 int userId,
@@ -269,6 +342,10 @@ public final class MfaChallengeStore {
 
         static VerificationResult rejected() {
             return new VerificationResult(false, 0, null, null);
+        }
+
+        static VerificationResult rejected(int userId) {
+            return new VerificationResult(false, userId, null, null);
         }
 
         public boolean isValid() { return valid; }

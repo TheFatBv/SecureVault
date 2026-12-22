@@ -193,17 +193,30 @@ public final class CoreRouterHandler implements CoreRequestHandler {
             return encryptResponse(aesKey, M2mProtocol.STATUS_OK, M2mProtocol.CODE_OK,
                     "OK", respData);
         } catch (CoreAuthService.CoreAuthException authEx) {
+            Integer evtUserId = authEx.getUserId() != null
+                    ? authEx.getUserId()
+                    : (claims == null ? null : claims.getUserId());
             String evtCode = RbacPolicy.ACTION_AUTH_VERIFY_MFA.equals(action)
                     ? AuditEventHook.EVENT_MFA_FAILED
                     : AuditService.EVENT_LOGIN_FAILED;
             auditHook.recordEvent(
                     evtCode,
-                    claims == null ? null : claims.getUserId(),
+                    evtUserId,
                     AuditEventHook.RESULT_DENIED,
                     clientIp,
                     "Authentication failure on action=" + action,
                     null
             );
+            if (authEx.isAccountLocked()) {
+                auditHook.recordEvent(
+                        AuditEventHook.EVENT_ACCOUNT_LOCKED,
+                        evtUserId,
+                        AuditEventHook.RESULT_ALERT,
+                        clientIp,
+                        "Account temporarily locked after repeated failed login attempts.",
+                        null
+                );
+            }
             return encryptResponse(aesKey, M2mProtocol.STATUS_ERROR, authEx.getErrorCode(),
                     authEx.getMessage(), Collections.<String, Object>emptyMap());
         } catch (IllegalArgumentException ex) {
@@ -232,24 +245,25 @@ public final class CoreRouterHandler implements CoreRequestHandler {
         if (RbacPolicy.ACTION_AUTH_LOGIN.equals(action)) {
             Username username = Username.of(MiniJson.requireString(data, FIELD_USERNAME));
             ReadOnceChars password = extractSecretChars(data, FIELD_PASSWORD_CHARS);
-            Map<String, Object> res = authService.login(username, password);
+            CoreAuthService.LoginOutcome outcome = authService.loginWithOutcome(username, password);
             auditHook.recordEvent(
                     AuditService.EVENT_MFA_SENT,
-                    null,
+                    outcome.getUserId(),
                     AuditEventHook.RESULT_SUCCESS,
                     clientIp,
                     "MFA OTP issued for username=" + username.value(),
                     null
             );
-            return res;
+            return outcome.getResponseData();
         }
         if (RbacPolicy.ACTION_AUTH_VERIFY_MFA.equals(action)) {
             String challengeId = MiniJson.requireString(data, FIELD_MFA_CHALLENGE_ID);
             ReadOnceChars otpCode = extractSecretChars(data, FIELD_OTP_CODE);
-            Map<String, Object> res = authService.verifyMfa(challengeId, otpCode);
+            CoreAuthService.MfaOutcome outcome = authService.verifyMfaWithOutcome(challengeId, otpCode);
+            Map<String, Object> res = outcome.getResponseData();
             auditHook.recordEvent(
                     AuditService.EVENT_LOGIN_SUCCESS,
-                    null,
+                    outcome.getUserId(),
                     AuditEventHook.RESULT_SUCCESS,
                     clientIp,
                     "User authenticated via MFA: username=" + res.get("username"),
@@ -270,11 +284,12 @@ public final class CoreRouterHandler implements CoreRequestHandler {
             return Collections.<String, Object>emptyMap();
         }
         if (RbacPolicy.ACTION_AUTH_REQUEST_STEP_UP_MFA.equals(action)) {
+            String destinationEmail = authService.findUserEmail(claims.getUserId());
             MfaChallengeStore.IssuedChallenge ch = authService.issueStepUpChallenge(
                     claims.getUserId(),
                     claims.getUsername(),
                     claims.getRole(),
-                    claims.getUsername() + "@securevault.local"
+                    destinationEmail
             );
             auditHook.recordEvent(
                     AuditService.EVENT_MFA_SENT,

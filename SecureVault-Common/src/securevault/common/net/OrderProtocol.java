@@ -41,6 +41,7 @@ public final class OrderProtocol {
     public static final String FIELD_DECISION = "decision";
     public static final String FIELD_COMMENT = "comment";
     public static final String FIELD_OTP_CODE = "otpCode";
+    public static final String FIELD_MFA_CHALLENGE_ID = "mfaChallengeId";
     public static final String FIELD_AUTHORIZER_SIGNATURE = "authorizerSignature";
     public static final String FIELD_AUTHORIZER_ID = "authorizerId";
     public static final String FIELD_DECIDED_AT_MS = "decidedAtMs";

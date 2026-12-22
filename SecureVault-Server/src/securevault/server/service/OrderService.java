@@ -436,19 +436,6 @@ public final class OrderService implements AutoCloseable {
             throw new OrderSecurityException(OrderProtocol.CODE_BAD_REQUEST, ERR_ORDER_NOT_PENDING);
         }
 
-        if (mfaVerifier == null || !mfaVerifier.verifyStepUpOtp(claims.getUserId(), request.getOtpCode())) {
-            System.err.println(LOG_PREFIX + "ALERTA: Fallo Step-Up MFA en ORDER_DECIDE userId=" + claims.getUserId());
-            auditHook.recordEvent(
-                    AuditEventHook.EVENT_MFA_FAILED,
-                    claims.getUserId(),
-                    AuditEventHook.RESULT_DENIED,
-                    sourceIp,
-                    "Step-Up MFA failed for orderId=" + order.getOrderId(),
-                    order.getOrderId()
-            );
-            throw new OrderSecurityException(OrderProtocol.CODE_UNAUTHORIZED, ERR_MFA_STEP_UP);
-        }
-
         String canonicalDecision = OrderCanonicalUtil.buildOrderDecisionCanonical(
                 order.getOrderId(),
                 order.getFolio(),
@@ -459,6 +446,8 @@ public final class OrderService implements AutoCloseable {
                 decisionTimestampMs
         );
 
+        // Verify SHA256withRSA non-repudiation signature BEFORE consuming the one-time OTP
+        // so an invalid local keystore does not burn a valid Step-Up MFA code.
         PublicKey authorizerPubKey = loadActivePublicKey(claims.getUserId());
         boolean sigValid = verifyBase64RsaSignature(
                 authorizerPubKey,
@@ -479,6 +468,21 @@ public final class OrderService implements AutoCloseable {
             throw new OrderSecurityException(
                     OrderProtocol.CODE_INVALID_SIGNATURE, ERR_AUTHORIZER_SIG_INVALID
             );
+        }
+
+        if (mfaVerifier == null
+                || !mfaVerifier.verifyStepUpOtp(
+                        claims.getUserId(), request.getMfaChallengeId(), request.getOtpCode())) {
+            System.err.println(LOG_PREFIX + "ALERTA: Fallo Step-Up MFA en ORDER_DECIDE userId=" + claims.getUserId());
+            auditHook.recordEvent(
+                    AuditEventHook.EVENT_MFA_FAILED,
+                    claims.getUserId(),
+                    AuditEventHook.RESULT_DENIED,
+                    sourceIp,
+                    "Step-Up MFA failed for orderId=" + order.getOrderId(),
+                    order.getOrderId()
+            );
+            throw new OrderSecurityException(OrderProtocol.CODE_UNAUTHORIZED, ERR_MFA_STEP_UP);
         }
 
         try {

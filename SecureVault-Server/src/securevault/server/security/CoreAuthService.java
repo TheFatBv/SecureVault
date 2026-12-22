@@ -13,6 +13,7 @@ import securevault.server.db.UserAuthStore;
 import securevault.server.db.UserRepository;
 import securevault.server.domain.TokenId;
 import securevault.server.domain.Username;
+import securevault.server.service.MfaStepUpVerifier;
 
 /**
  * Core authentication, MFA challenge verification, token issuance/revocation,
@@ -49,6 +50,11 @@ public final class CoreAuthService {
 
     public Map<String, Object> login(Username username, ReadOnceChars passwordContainer)
             throws SQLException, CryptoException, CoreAuthException {
+        return loginWithOutcome(username, passwordContainer).getResponseData();
+    }
+
+    public LoginOutcome loginWithOutcome(Username username, ReadOnceChars passwordContainer)
+            throws SQLException, CryptoException, CoreAuthException {
         Optional<UserRepository.UserAuthRecord> found = userStore.findByUsername(username);
         if (!found.isPresent()) {
             passwordContainer.close();
@@ -58,17 +64,18 @@ public final class CoreAuthService {
         UserRepository.UserAuthRecord user = found.get();
         if (!user.isActive() || isCurrentlyLocked(user.getLockedUntil())) {
             passwordContainer.close();
-            throw new CoreAuthException(CODE_UNAUTHORIZED, ERR_INVALID_CREDENTIALS);
+            throw new CoreAuthException(CODE_UNAUTHORIZED, ERR_INVALID_CREDENTIALS, user.getUserId(), false);
         }
 
         boolean validPassword = PasswordHashUtil.verifyPassword(
                 passwordContainer, user.getPasswordHash(), user.getPasswordSalt());
         if (!validPassword) {
             Timestamp lockUntil = attemptTracker.recordFailure(user.getUserId());
-            if (lockUntil != null) {
+            boolean lockedNow = lockUntil != null;
+            if (lockedNow) {
                 userStore.lockUserUntil(user.getUserId(), lockUntil);
             }
-            throw new CoreAuthException(CODE_UNAUTHORIZED, ERR_INVALID_CREDENTIALS);
+            throw new CoreAuthException(CODE_UNAUTHORIZED, ERR_INVALID_CREDENTIALS, user.getUserId(), lockedNow);
         }
 
         MfaChallengeStore.IssuedChallenge challenge = mfaStore.issueChallenge(
@@ -87,14 +94,20 @@ public final class CoreAuthService {
         Map<String, Object> data = new LinkedHashMap<>();
         data.put("mfaChallengeId", challenge.getChallengeId());
         data.put("expiresInSec", challenge.getExpiresInSec());
-        return data;
+        return new LoginOutcome(user.getUserId(), data);
     }
 
     public Map<String, Object> verifyMfa(String challengeId, ReadOnceChars otpContainer)
             throws SQLException, TokenException, CoreAuthException {
+        return verifyMfaWithOutcome(challengeId, otpContainer).getResponseData();
+    }
+
+    public MfaOutcome verifyMfaWithOutcome(String challengeId, ReadOnceChars otpContainer)
+            throws SQLException, TokenException, CoreAuthException {
         MfaChallengeStore.VerificationResult mfaResult = mfaStore.verifyAndConsume(challengeId, otpContainer);
         if (!mfaResult.isValid()) {
-            throw new CoreAuthException(CODE_UNAUTHORIZED, ERR_INVALID_MFA);
+            Integer failedUserId = mfaResult.getUserId() > 0 ? mfaResult.getUserId() : null;
+            throw new CoreAuthException(CODE_UNAUTHORIZED, ERR_INVALID_MFA, failedUserId, false);
         }
 
         attemptTracker.reset(mfaResult.getUserId());
@@ -113,7 +126,7 @@ public final class CoreAuthService {
         data.put("username", claims.getUsername());
         data.put("role", claims.getRole());
         data.put("expiresAtEpochSec", claims.getExpiresAtEpochSec());
-        return data;
+        return new MfaOutcome(mfaResult.getUserId(), data);
     }
 
     public TokenClaims authenticateAndAuthorize(String action, String rawToken)
@@ -149,9 +162,35 @@ public final class CoreAuthService {
     }
 
     /**
+     * Resolves the registered email address for an active user from the persistent store.
+     */
+    public String findUserEmail(int userId) throws SQLException, CoreAuthException {
+        Optional<UserRepository.UserAuthRecord> found = userStore.findById(userId);
+        if (!found.isPresent()) {
+            throw new CoreAuthException(CODE_UNAUTHORIZED, ERR_INVALID_CREDENTIALS, userId, false);
+        }
+        UserRepository.UserAuthRecord user = found.get();
+        if (!user.isActive() || isCurrentlyLocked(user.getLockedUntil())) {
+            throw new CoreAuthException(CODE_UNAUTHORIZED, ERR_INVALID_CREDENTIALS, userId, false);
+        }
+        String email = user.getEmail();
+        if (email == null || email.trim().isEmpty()) {
+            throw new CoreAuthException(CODE_UNAUTHORIZED, ERR_INVALID_CREDENTIALS, userId, false);
+        }
+        return email.trim();
+    }
+
+    /**
      * Verifies a one-time Step-Up MFA code issued for {@code userId} (used by {@code ORDER_DECIDE}).
      */
     public boolean verifyStepUpOtp(int userId, String otpCode) {
+        return verifyStepUpOtp(userId, null, otpCode);
+    }
+
+    /**
+     * Verifies a one-time Step-Up MFA code with optional {@code challengeId} correlation.
+     */
+    public boolean verifyStepUpOtp(int userId, String challengeId, String otpCode) {
         if (otpCode == null || otpCode.trim().isEmpty()) {
             return false;
         }
@@ -162,7 +201,37 @@ public final class CoreAuthService {
         } finally {
             Arrays.fill(otpChars, '\0');
         }
-        return mfaStore.verifyAndConsumeForUser(userId, otpContainer);
+        return verifyStepUpOtp(userId, challengeId, otpContainer);
+    }
+
+    /**
+     * Verifies a one-time Step-Up MFA code held in a wipeable {@link ReadOnceChars} container.
+     */
+    public boolean verifyStepUpOtp(int userId, String challengeId, ReadOnceChars otpContainer) {
+        return mfaStore.verifyAndConsumeForUser(userId, challengeId, otpContainer);
+    }
+
+    /**
+     * Returns an {@link MfaStepUpVerifier} enforcing {@code mfaChallengeId} correlation
+     * and {@link ReadOnceChars} wiping.
+     */
+    public MfaStepUpVerifier asStepUpVerifier() {
+        return new MfaStepUpVerifier() {
+            @Override
+            public boolean verifyStepUpOtp(int userId, String otpCode) {
+                return CoreAuthService.this.verifyStepUpOtp(userId, null, otpCode);
+            }
+
+            @Override
+            public boolean verifyStepUpOtp(int userId, String challengeId, String otpCode) {
+                return CoreAuthService.this.verifyStepUpOtp(userId, challengeId, otpCode);
+            }
+
+            @Override
+            public boolean verifyStepUpOtp(int userId, String challengeId, ReadOnceChars otpContainer) {
+                return CoreAuthService.this.verifyStepUpOtp(userId, challengeId, otpContainer);
+            }
+        };
     }
 
     /**
@@ -186,16 +255,68 @@ public final class CoreAuthService {
         return lockedUntil != null && lockedUntil.getTime() > System.currentTimeMillis();
     }
 
+    public static final class LoginOutcome {
+        private final int userId;
+        private final Map<String, Object> responseData;
+
+        LoginOutcome(int userId, Map<String, Object> responseData) {
+            this.userId = userId;
+            this.responseData = responseData;
+        }
+
+        public int getUserId() {
+            return userId;
+        }
+
+        public Map<String, Object> getResponseData() {
+            return responseData;
+        }
+    }
+
+    public static final class MfaOutcome {
+        private final int userId;
+        private final Map<String, Object> responseData;
+
+        MfaOutcome(int userId, Map<String, Object> responseData) {
+            this.userId = userId;
+            this.responseData = responseData;
+        }
+
+        public int getUserId() {
+            return userId;
+        }
+
+        public Map<String, Object> getResponseData() {
+            return responseData;
+        }
+    }
+
     public static final class CoreAuthException extends Exception {
         private final String errorCode;
+        private final Integer userId;
+        private final boolean accountLocked;
 
         public CoreAuthException(String errorCode, String message) {
+            this(errorCode, message, null, false);
+        }
+
+        public CoreAuthException(String errorCode, String message, Integer userId, boolean accountLocked) {
             super(message);
             this.errorCode = errorCode;
+            this.userId = userId;
+            this.accountLocked = accountLocked;
         }
 
         public String getErrorCode() {
             return errorCode;
+        }
+
+        public Integer getUserId() {
+            return userId;
+        }
+
+        public boolean isAccountLocked() {
+            return accountLocked;
         }
     }
 

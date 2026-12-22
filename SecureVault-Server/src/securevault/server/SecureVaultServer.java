@@ -162,7 +162,7 @@ public class SecureVaultServer {
                 orderService = new OrderService(
                         orderRepo,
                         UserPublicKeyLookup.fromUserRepository(userRepo),
-                        authService::verifyStepUpOtp,
+                        authService.asStepUpVerifier(),
                         new NonceReplayCache(),
                         dataMasterKey,
                         auditService

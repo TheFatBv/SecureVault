@@ -88,7 +88,9 @@ public final class OrderRepository implements OrderStore {
             + ") VALUES (?, ?, ?, ?, ?, ?)";
 
     private static final String SQL_UPDATE_ORDER_STATUS =
-            "UPDATE orders SET status_id = ? WHERE order_id = ?";
+            "UPDATE orders SET status_id = ? "
+            + " WHERE order_id = ? "
+            + "   AND status_id = (SELECT status_id FROM order_statuses WHERE code = ?)";
 
     private static final String ERR_LOAD_FILE_TYPES = "Failed to load allowed file types.";
     private static final String ERR_MISSING_STATUS = "Order status catalog entry not found.";
@@ -214,6 +216,7 @@ public final class OrderRepository implements OrderStore {
             try (PreparedStatement psUpdate = conn.prepareStatement(SQL_UPDATE_ORDER_STATUS)) {
                 psUpdate.setInt(1, targetStatusId);
                 psUpdate.setLong(2, decision.getOrderId());
+                psUpdate.setString(3, OrderProtocol.STATUS_PENDING);
                 int updated = psUpdate.executeUpdate();
                 if (updated == ZERO_ROWS) {
                     throw new OrderPersistenceException(
